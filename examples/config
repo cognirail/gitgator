@@ -1,0 +1,17 @@
+# gitGator 配置：放到 ~/.config/gitgator/config。只认下面这些键，一行一个 key = value，# 开头为注释。
+# install / add / update 以 root 运行时也会读它：bin/gitgator 只按键校验取值，绝不 source 这个文件。
+
+# 必填：哪些 GitHub 账号 / 组织的仓走网关（空格分隔）。login 必须也在里面。
+owners = your-login your-org
+
+# 必填：写 PAT 所属的 GitHub 账号；canary 仓建在它名下。
+login = your-login
+
+# 必填：经网关推上去的提交，author 和 committer 都必须是这个身份。
+identity = Your Name <12345+your-login@users.noreply.github.com>
+
+# 可选：install 2 从哪里找要接入的仓（往下 5 层），默认 ~。
+# scan_root = ~/code
+
+# 可选：同时有这些主机 remote 的仓不接入（例如公司内网 Git，混合仓容易把内网分支推到 GitHub）。
+# refuse_remote_hosts = git.example.com

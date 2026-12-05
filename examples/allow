@@ -1,0 +1,3 @@
+# 误报放行：一行 <仓> <路径通配> <规则通配>，只放过该仓这些路径的文件内容命中（提交说明、文件名不放）。
+# <仓> 写 github.com/<owner>/<repo>；通配里 ** 跨目录，* 和 ? 不跨 /。规则名见拦截输出（kw:xxx、secret:aws）。
+# github.com/your-login/some-repo  test/fixtures/**  secret:*

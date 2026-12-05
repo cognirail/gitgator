@@ -1,0 +1,63 @@
+#!/bin/bash
+# =============================================================================
+# gitgator-serve —— gitGator 网关的协议入口（以 gitgator 身份运行；你的账号经 sudoers 免密调用）
+#
+# 用法   gitgator-serve receive <网关仓路径>  |  gitgator-serve upload <网关仓路径>
+#        客户端 remote 配 receivepack / uploadpack = sudo -n -u gitgator <本文件> receive|upload，Git 自己追加仓路径。
+# 步骤   1 env -i 重进，只留固定 PATH / HOME
+#        2 仓路径必须精确等于 policy/registry 第一列
+#        3 预检：pre-receive、扫描器、policy 全在；conf 要求时校验执行链只有 root 可写；任一不满足 exit 1
+#        4 upload 时从 GitHub 刷新网关缓存；receive 不刷新（省一次往返），缓存落后由 pre-receive 的快照比对拒并提示 pull
+#        5 exec git receive-pack / upload-pack
+#        check 模式（无仓路径）：交给 gitgator-check，只输出布尔与计数
+# 信任   只信本文件所在目录（root 所有）里的 conf 与 policy；不读调用方任何环境变量。
+# =============================================================================
+set -u
+here="$(cd "${0%/*}" && pwd -P)"
+if [[ ${GITGATOR_CLEAN:-} != 1 ]]; then
+  cd / && exec /usr/bin/env -i GITGATOR_CLEAN=1 /bin/bash "${here}/${0##*/}" "$@"
+fi
+fail() { printf '\n[gitgator] 拒绝：%s\n\n' "$*" >&2; exit 1; }
+
+mode="${1:-}"
+repo="${2:-}"
+[[ ${mode} == receive || ${mode} == upload || ${mode} == check ]] || fail "未知模式 ${mode}"
+# shellcheck source=/dev/null
+. "${here}/conf" || fail "读不到 ${here}/conf"
+export HOME="${GG_HOME}" PATH="${GG_PATH}" GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0
+git="${GG_GIT}"
+
+[[ ${mode} == check ]] && exec /bin/bash "${here}/gitgator-check" "${here}"
+
+# 2 仓路径白名单
+entry="$(awk -v p="${repo}" '$1 == p { print; exit }' "${here}/policy/registry")"
+[[ -n ${entry} ]] || fail "仓 ${repo} 未接入网关（gitgator add）"
+read -r _ slug fork <<< "${entry}"
+
+# 3 预检
+for f in hooks/pre-receive push-scan.pl gitgator-chain gitgator-check policy/keywords policy/allow policy/identity; do
+  [[ -s ${here}/${f} ]] || fail "网关部件缺失：${f}"
+done
+[[ -x ${here}/hooks/pre-receive ]] || fail "pre-receive 不可执行"
+[[ $("${git}" -C "${repo}" config --get core.hooksPath) == "${here}/hooks" ]] || fail "${repo} 的 core.hooksPath 未钉到 ${here}/hooks"
+if [[ ${GG_CHAIN_CHECK} == 1 ]]; then
+  /bin/bash "${here}/gitgator-chain" "${here}" > /dev/null || fail "执行链校验未过（跑 gitgator check 看明细）"
+fi
+
+# 4 刷新缓存：GitHub 是唯一事实源
+upstream="${GG_UPSTREAM_BASE}${slug}.git"
+refresh() {
+  "${git}" -C "${repo}" -c http.lowSpeedLimit=1 -c http.lowSpeedTime=15 fetch --quiet --prune --no-write-fetch-head \
+    "${upstream}" '+refs/heads/*:refs/heads/*' '+refs/tags/*:refs/tags/*' || return 1
+  if [[ ${fork} != - ]]; then
+    "${git}" -C "${repo}" -c http.lowSpeedLimit=1 -c http.lowSpeedTime=15 fetch --quiet --prune --no-write-fetch-head \
+      "${fork}" '+refs/heads/*:refs/upstream/*' || return 1
+  fi
+}
+if [[ ${mode} == upload ]]; then
+  refresh < /dev/null >&2 || printf '[gitgator] 警告：从 GitHub 刷新缓存失败，拉到的可能不是最新\n' >&2
+fi
+
+# 5 交给 git
+[[ ${mode} == receive ]] && exec "${git}" receive-pack "${repo}"
+exec "${git}" upload-pack "${repo}"

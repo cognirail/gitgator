@@ -1,0 +1,23 @@
+#!/bin/bash
+# =============================================================================
+# gh-read —— 你日常账号（和 agent）的只读 gh 入口：从 Keychain gitgator-gh-read 取只读 PAT，以 GH_TOKEN 注入后执行 gh。
+#   权限边界在 GitHub 服务端（该 PAT 只读公开仓，签发见 bin/gitgator read-token）；这里的子命令清单
+#   只是让误用当场报错，不是安全边界。
+# 用法   bin/gh-read api <路径>（只 GET）· repo view|list · search … · issue|pr|release list|view · pr diff|checks
+# =============================================================================
+set -euo pipefail
+die() { printf 'gh-read：%s\n' "$*" >&2; exit 2; }
+
+case "${1:-} ${2:-}" in
+  'api '*)
+    for a in "${@:2}"; do
+      case "${a}" in -X | --method* | -f | --field* | -F | --raw-field* | --input* | -f* | -F*) die "api 只允许 GET，不收 ${a}" ;; esac
+    done
+    ;;
+  'repo view' | 'repo list' | 'search '* | 'issue list' | 'issue view' | 'pr list' | 'pr view' | 'pr diff' | 'pr checks' | 'release list' | 'release view') ;;
+  *) die "不在只读清单：${1:-} ${2:-}" ;;
+esac
+
+token="$(/usr/bin/security find-generic-password -s gitgator-gh-read -w 2> /dev/null)" ||
+  die "Keychain 里没有 gitgator-gh-read：先跑 bin/gitgator read-token"
+GH_TOKEN="${token}" exec gh "$@"

@@ -1,0 +1,2 @@
+# 只给客户端模式（可选的 pre-push hook）用：推往这些主机时不扫。一行一个主机名。
+# git.example.com

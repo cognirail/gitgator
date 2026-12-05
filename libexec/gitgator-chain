@@ -1,0 +1,35 @@
+#!/bin/bash
+# =============================================================================
+# gitgator-chain <libexec 目录> —— 执行链校验：gitgator 持写凭据时会执行的每个文件，解析到真实路径后，
+#   文件本身与全部祖先目录都必须 root 所有、组与其他人不可写（组可写只容 wheel）。不满足 exit 1。
+#   为什么：/usr/bin/git 是转发壳，本机会转到 admin 组可写的 /Applications/Xcode.app；
+#   网关只调 CommandLineTools 的 git 与 SIP 保护的系统程序，这里证明这一点在本机成立。
+# 输出   每个不满足的路径一行；全部满足时输出 ok。
+# =============================================================================
+set -u
+lib="${1:?用法：gitgator-chain <libexec 目录>}"
+. "${lib}/conf" || exit 1
+core="$("${GG_GIT}" --exec-path)" || { echo "取不到 ${GG_GIT} 的 exec-path"; exit 1; }
+/usr/bin/perl -e '
+  use strict; use Cwd qw(abs_path);
+  my $bad = 0;
+  for my $f (@ARGV) {
+    my $p = abs_path($f);
+    unless (defined $p && -e $p) { print "缺失 $f\n"; $bad = 1; next }
+    while (1) {
+      my @s = lstat $p or do { print "读不到 $p\n"; $bad = 1; last };
+      my ($mode, $uid, $gid) = ($s[2], $s[4], $s[5]);
+      if ($uid != 0 || ($mode & 002) || (($mode & 020) && $gid != 0)) {
+        printf "可被非 root 改写 %s（uid=%d gid=%d mode=%o，来自 %s）\n", $p, $uid, $gid, $mode & 07777, $f;
+        $bad = 1;
+      }
+      last if $p eq "/";
+      $p =~ s{/[^/]+$}{}; $p = "/" if $p eq "";
+    }
+  }
+  print "ok\n" unless $bad;
+  exit $bad;
+' "${GG_GIT}" "${core}/git-remote-https" "${core}/git-credential-store" "${core}/git-receive-pack" \
+  "${core}/git-upload-pack" /usr/bin/curl /usr/bin/perl /bin/bash /usr/bin/env /usr/bin/awk \
+  "${lib}/gitgator-serve" "${lib}/gitgator-chain" "${lib}/gitgator-check" "${lib}/hooks/pre-receive" "${lib}/push-scan.pl" "${lib}/conf" \
+  "${lib}/policy/keywords" "${lib}/policy/allow" "${lib}/policy/identity" "${lib}/policy/registry"

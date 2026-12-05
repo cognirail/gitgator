@@ -1,0 +1,38 @@
+#!/bin/bash
+# =============================================================================
+# gitgator-check <libexec 目录> —— 网关只读自检（以 gitgator 身份，经 gitgator-serve check 进入）
+#   执行链 · 每个登记仓的网关缓存仓在且 hooksPath 钉住 · 写 PAT 有效且 scope 恰为 repo, workflow ·
+#   待吊销的旧 PAT：GET /user 得 401 才删记录，否则列出。只输出布尔与计数，不输出任何凭据。
+# 退出   0 全过 · 1 有失败项
+# =============================================================================
+set -u
+lib="$1"
+. "${lib}/conf" || exit 1
+bad=0
+no() { echo "FAIL $*"; bad=1; }
+
+if [[ ${GG_CHAIN_CHECK} == 1 ]]; then
+  /bin/bash "${lib}/gitgator-chain" "${lib}" > /dev/null || no "执行链（sudo -k bin/gitgator install 1 可看明细）"
+fi
+n=0
+while read -r gw slug _; do
+  [[ -n ${gw} ]] || continue
+  n=$((n + 1))
+  [[ $("${GG_GIT}" -C "${gw}" config --get core.hooksPath 2> /dev/null) == "${lib}/hooks" ]] || no "网关仓 ${slug} 缺失或 hooksPath 未钉住"
+done < "${lib}/policy/registry"
+echo "registry ${n} 仓"
+
+hdr="${GG_HOME}/.gh-auth-header"
+if [[ -f ${hdr} ]]; then
+  h="$("${GG_CURL}" -sS --max-time 20 -D - -o /dev/null -H @"${hdr}" https://api.github.com/user)" || h=''
+  [[ ${h} =~ HTTP/[0-9.]+\ 200 ]] || no "写 PAT 认证失败"
+  [[ $(grep -i '^x-oauth-scopes:' <<< "${h}" | tr -d '\r' | sed 's/^[^:]*: *//') == 'repo, workflow' ]] || no "写 PAT 的 scope 不是 repo, workflow"
+fi
+pending=0
+for f in "${GG_HOME}"/pending-revoke/*.header; do
+  [[ -f ${f} ]] || continue
+  code="$("${GG_CURL}" -sS --max-time 20 -o /dev/null -w '%{http_code}' -H @"${f}" https://api.github.com/user)"
+  if [[ ${code} == 401 ]]; then rm -f "${f}"; else pending=$((pending + 1)); fi
+done
+((pending == 0)) || no "还有 ${pending} 枚旧写 PAT 未失效：到 https://github.com/settings/tokens 删掉旧的 gitgator"
+exit "${bad}"

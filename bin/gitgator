@@ -1,0 +1,674 @@
+#!/bin/bash
+# =============================================================================
+# gitgator —— 推往 GitHub 的必经网关：部署、接入、自检、轮换、卸载。设计：docs/design.md · 手册：docs/manual.md
+#
+# 子命令（root 的都写成 sudo -k bin/gitgator <子命令>：每次要密码、不留缓存）
+#   install --init         user  一键：缺配置先问三项写好，再按顺序跑完四阶段与两次 probe；中断后重跑从断点续
+#   install [1|2|3|4]      root  四阶段，按状态文件续跑；带数字只跑该阶段
+#   add <仓目录> · remove <仓目录>|--all   root  接入 / 退出网关（remove --all = 阶段 2 回退）
+#   update [<rev>]         user  导出本仓该版本的网关文件 + 你的 policy 到 /tmp，显示与已装版本的差异和清单哈希
+#   activate <哈希>        root  重算暂存区哈希，等于确认值才替换 libexec
+#   check                  user  经网关的只读自检（凭据有效、执行链、待吊销、路由）
+#   rotate                 root  读入新写 PAT，验证后替换；旧 PAT 进待吊销区
+#   read-token             user  把只读 PAT 存进 Keychain 并过发放门
+#   probe <allow|deny>     user  你的账号直写 GitHub 三条路径的正控 / 负验收
+#   uninstall              root  有待吊销项即拒；否则吊销写 PAT、恢复各仓、删用户
+# 配置   ~/.config/gitgator/：config（键值，见 examples/config）· keywords · allow；update 时一并进 root 所有的 libexec
+# 测试   GITGATOR_TEST_ROOT=<目录>：一切落在该目录，不用 sudo，上游是本地裸仓（test/gitgator.test.sh）
+# 依赖   bash 3.2 · CommandLineTools git · /usr/bin/curl · /usr/bin/perl。不用 gh。
+# =============================================================================
+set -u
+SRC="$(cd "$(dirname "$0")/.." && pwd -P)"
+CANARY=gitgator-canary
+GIT=/Library/Developer/CommandLineTools/usr/bin/git
+GG_PATH=/Library/Developer/CommandLineTools/usr/bin:/usr/bin:/bin
+API=https://api.github.com
+
+T="${GITGATOR_TEST_ROOT:-}"
+if [[ -n ${T} ]]; then
+  LIB="${T}/libexec" GG_HOME="${T}/home" STATE="${T}/state" BASE="file://${T}/github/" CURL="${T}/fake-curl" CHAIN=0
+  GIT="${GITGATOR_TEST_GIT:-${GIT}}"
+else
+  LIB=/usr/local/libexec/gitgator GG_HOME=/Users/gitgator STATE=/var/db/gitgator BASE=https://github.com/ CURL=/usr/bin/curl CHAIN=1
+fi
+SUDO_USER="${SUDO_USER:-$(id -un)}"
+TTY_IN=/dev/tty TTY_OUT=/dev/tty
+[[ -n ${T} ]] && TTY_IN=/dev/stdin TTY_OUT=/dev/stderr # 测试从 stdin 喂答案
+if [[ -n ${T} ]]; then USER_HOME="${T}" CONF_DIR="${T}/config"
+else
+  USER_HOME="$(/usr/bin/dscl . -read "/Users/${SUDO_USER}" NFSHomeDirectory | sed -n 's/^NFSHomeDirectory: //p')"
+  [[ ${USER_HOME} == /* ]] || { printf '[gitgator] 失败：查不到 %s 的家目录\n' "${SUDO_USER}" >&2; exit 1; }
+  CONF_DIR="${USER_HOME}/.config/gitgator"
+fi
+
+say() { printf '[gitgator] %s\n' "$*" >&2; }
+die() { printf '\n[gitgator] 失败：%s\n\n' "$*" >&2; exit 1; }
+need_root() { [[ -n ${T} || ${EUID} == 0 ]] || die "这一步要 root：sudo -k bin/gitgator ${CMD}"; }
+as_gg() {
+  if [[ -n ${T} ]]; then /usr/bin/env -i HOME="${GG_HOME}" PATH="${GG_PATH}" "$@"
+  else (cd / && /usr/bin/sudo -u gitgator /usr/bin/env -i HOME="${GG_HOME}" PATH="${GG_PATH}" "$@"); fi # gitgator 读不了调用方的 cwd
+}
+as_user() { if [[ -n ${T} || ${EUID} != 0 ]]; then "$@"; else /usr/bin/sudo -u "${SUDO_USER}" "$@"; fi; }
+serve_cmd() { if [[ -n ${T} ]]; then echo "${LIB}/gitgator-serve $1"; else echo "cd / && sudo -n -u gitgator ${LIB}/gitgator-serve $1"; fi; }
+gw_path() { echo "${GG_HOME}/repos/$1.git"; }
+stage_done() { [[ -f ${STATE}/stage$1 ]]; }
+mark() { mkdir -p "${STATE}" && date '+%F %T' > "${STATE}/stage$1"; }
+
+# ---- 配置：root 也会用它，所以以你的身份读、只按白名单键逐行解析、按键校验取值，绝不 source ----
+load_config() {
+  local f="${CONF_DIR}/config" line k v re
+  as_user /bin/test -f "${f}" || die "缺配置 ${f}：照本仓 examples/config 写一份"
+  OWNERS='' LOGIN='' IDENTITY='' SCAN_ROOT='' REFUSE_HOSTS=''
+  while IFS= read -r line || [[ -n ${line} ]]; do
+    [[ ${line} =~ ^[[:space:]]*(#.*)?$ ]] && continue
+    [[ ${line} =~ ^[[:space:]]*([a-z_]+)[[:space:]]*=[[:space:]]*(.*[^[:space:]])[[:space:]]*$ ]] || die "config 这一行解析不了：${line}"
+    k="${BASH_REMATCH[1]}" v="${BASH_REMATCH[2]}"
+    case "${k}" in
+      owners) re='^[A-Za-z0-9-]+( +[A-Za-z0-9-]+)*$' ;;
+      login) re='^[A-Za-z0-9-]+$' ;;
+      identity) re='^[^<>|\\[:cntrl:]]*[^<>|\\[:space:][:cntrl:]] <[^<>@|\\[:space:][:cntrl:]]+@[^<>@|\\[:space:][:cntrl:]]+>$' ;;
+      scan_root) re='^(~(/[^[:cntrl:]]*)?|/[^[:cntrl:]]*)$' ;;
+      refuse_remote_hosts) re='^[A-Za-z0-9][A-Za-z0-9.-]*( +[A-Za-z0-9][A-Za-z0-9.-]*)*$' ;;
+      *) die "config 有未知键：${k}" ;;
+    esac
+    [[ ${v} =~ ${re} ]] || die "config 的 ${k} 取值不合法：${v}"
+    case "${k}" in
+      owners) OWNERS="${v}" ;; login) LOGIN="${v}" ;; identity) IDENTITY="${v}" ;;
+      scan_root) SCAN_ROOT="${v/#\~/${USER_HOME}}" ;; refuse_remote_hosts) REFUSE_HOSTS="${v}" ;;
+    esac
+  done < <(as_user /bin/cat "${f}")
+  [[ -n ${OWNERS} && -n ${LOGIN} && -n ${IDENTITY} ]] || die "config 缺必填键：owners / login / identity"
+  owned "${LOGIN}" || die "login（${LOGIN}）也要列进 owners"
+  ID_NAME="${IDENTITY% <*}" ID_EMAIL="${IDENTITY##*<}"
+  ID_EMAIL="${ID_EMAIL%>}"
+  SCAN_ROOT="${SCAN_ROOT:-${USER_HOME}}"
+  as_user /bin/test -d "${SCAN_ROOT}" || die "scan_root 不是目录：${SCAN_ROOT}"
+}
+
+# ---- GitHub API（以 gitgator 身份、认证头从 600 文件读，token 不进 argv）----
+HDR="${GG_HOME}/.gh-auth-header"
+api() { # api <方法> <路径> [json] → 状态码写 $API_CODE，响应体到 stdout
+  local m="$1" p="$2" d="${3:-}" out
+  out="$(as_gg "${CURL}" -sS --max-time 20 -X "${m}" -H @"${HDR}" -H 'Accept: application/vnd.github+json' \
+    ${d:+--data "${d}"} -w '\n%{http_code}' "${API}${p}")" || { API_CODE=000; return 1; }
+  API_CODE="${out##*$'\n'}"
+  printf '%s' "${out%$'\n'*}"
+}
+json_field() { /usr/bin/perl -0ne 'print $1 if /"'"$1"'"\s*:\s*"([^"]*)"/'; }
+json_num() { /usr/bin/perl -0ne 'print $1 if /"'"$1"'"\s*:\s*([0-9]+)/'; }
+
+# 读一枚 PAT：从终端读（不回显），读完清空剪贴板；值只进变量
+read_pat() {
+  local prompt="$1" tok
+  printf '%s（粘贴后回车，不回显）：' "${prompt}" > /dev/tty
+  IFS= read -rs tok < /dev/tty
+  printf '\n' > /dev/tty
+  as_user /usr/bin/pbcopy < /dev/null 2> /dev/null || true
+  [[ ${tok} =~ ^(ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{60,})$ ]] || die "粘贴的不是 GitHub PAT 格式"
+  PAT="${tok}"
+}
+# 校验写 PAT：GET /user 是 config 的 login，x-oauth-scopes 恰为 repo, workflow；PAT 从 stdin 交给 curl 的头文件
+verify_write_pat() { # verify_write_pat <头文件>
+  local h body
+  h="$(as_gg "${CURL}" -sS --max-time 20 -D - -o /dev/null -H @"$1" "${API}/user")" || die "调 GitHub 失败"
+  [[ ${h} =~ HTTP/[0-9.]+\ 200 ]] || die "这枚 PAT 认证失败（GET /user 非 200）"
+  [[ $(grep -i '^x-oauth-scopes:' <<< "${h}" | tr -d '\r' | sed 's/^[^:]*: *//') == 'repo, workflow' ]] ||
+    die "scope 不是恰好 repo, workflow（签发页只勾这两项）"
+  body="$(as_gg "${CURL}" -sS --max-time 20 -H @"$1" "${API}/user")"
+  [[ $(json_field login <<< "${body}") == "${LOGIN}" ]] || die "这枚 PAT 不属于 ${LOGIN}"
+}
+write_secret() { # write_secret <路径> <内容>：以 gitgator 身份写 600 文件，内容走 stdin
+  printf '%s\n' "$2" | as_gg /bin/sh -c 'umask 077 && cat > "$1"' sh "$1"
+}
+
+# ---- 网关文件：从某个 commit 导出、算清单哈希、激活 ----
+stage_files() { # stage_files <rev|WORKTREE> <目录>：程序取本仓该版本的 libexec，规则取你的 ~/.config/gitgator
+  local c="$1" d="$2" f
+  mkdir -p "${d}"
+  if [[ ${c} == WORKTREE ]]; then # 只给测试：拷工作区
+    [[ -n ${T} ]] || die "WORKTREE 只给测试用"
+    (cd "${SRC}/libexec" && tar -c .) | tar -x -C "${d}"
+  else
+    (set -o pipefail; "${GIT}" -C "${SRC}" archive "${c}:libexec" | tar -x -C "${d}") || die "导出 ${c} 失败"
+  fi
+  [[ -f ${d}/gitgator-serve && -f ${d}/hooks/pre-receive && -f ${d}/push-scan.pl ]] || die "${c} 的 libexec 不完整"
+  mkdir -p "${d}/policy"
+  for f in keywords allow; do # 以你的身份读：root 不跟着链接去读你读不到的文件
+    as_user /bin/cat "${CONF_DIR}/${f}" > "${d}/policy/${f}" ||
+      die "读不到 ${CONF_DIR}/${f}：照本仓 examples/${f} 写一份（allow 可以只有注释）"
+  done
+  grep -Evq '^[[:space:]]*(#.*)?$' "${d}/policy/keywords" || die "keywords 是空的：至少写一个词，否则公开仓只查密钥格式"
+  printf '%s\n' "${IDENTITY}" > "${d}/policy/identity"
+}
+manifest_hash() { (cd "$1" && find . -type f | LC_ALL=C sort | xargs shasum -a 256 | shasum -a 256 | cut -c1-16); }
+activate_from() { # activate_from <暂存目录> <确认的哈希>：root 先拷进 root 所有的暂存区再重算，等于确认值才替换
+  local from="$1" want="$2" st="${STATE}/staging"
+  rm -rf "${st}" && mkdir -p "${st}" && cp -R "${from}/." "${st}/"
+  [[ -z $(find "${st}" ! -type f ! -type d) ]] || die "暂存区里有链接或特殊文件（清单哈希不覆盖它们），未激活"
+  [[ $(manifest_hash "${st}") == "${want}" ]] || die "暂存区哈希不等于确认值 ${want}（导出后被改过），未激活"
+  mkdir -p "${LIB}/policy"
+  [[ -f ${LIB}/policy/registry ]] || : > "${LIB}/policy/registry"
+  cp -R "${st}/." "${LIB}/"
+  cat > "${LIB}/conf" << EOF
+GG_HOME=${GG_HOME}
+GG_GIT=${GIT}
+GG_PATH=${GG_PATH}
+GG_CURL=${CURL}
+GG_UPSTREAM_BASE=${BASE}
+GG_CHAIN_CHECK=${CHAIN}
+EOF
+  chmod 755 "${LIB}" "${LIB}/hooks" "${LIB}/policy" "${LIB}/gitgator-serve" "${LIB}/gitgator-chain" "${LIB}/gitgator-check" "${LIB}/hooks/pre-receive"
+  chmod 644 "${LIB}/conf" "${LIB}/push-scan.pl" "${LIB}"/policy/*
+  [[ -n ${T} ]] || chown -R root:wheel "${LIB}" "${STATE}"
+  say "libexec 已激活（清单哈希 ${want}）"
+}
+
+# ---- 接入 / 退出 ----
+slug_of() { # GitHub remote URL → owner/repo；不是 GitHub 输出空
+  sed -nE 's#^(git@github\.com:|ssh://git@github\.com/|https://github\.com/)([^/]+)/([^/]+)$#\2/\3#p' <<< "$1" | sed 's/\.git$//'
+}
+owned() { local o; for o in ${OWNERS}; do [[ $(tr '[:upper:]' '[:lower:]' <<< "${o}") == $(tr '[:upper:]' '[:lower:]' <<< "$1") ]] && return 0; done; return 1; }
+KEYS="remote.origin.url remote.origin.pushurl remote.origin.receivepack remote.origin.uploadpack user.name user.email"
+state_file() { echo "${STATE}/repos/$(printf '%s' "$1" | shasum | cut -c1-12)"; }
+cmd_add() {
+  need_root
+  local dir url slug fork sf gw k v
+  dir="$(cd "${1:?用法：add <仓目录>}" && pwd -P)" || die "目录不存在：$1"
+  url="$(as_user "${GIT}" -C "${dir}" config --get remote.origin.url)" || die "${dir} 没有 origin"
+  [[ ${url} == file://${GG_HOME}/repos/* ]] && { say "已接入：${dir}"; return 0; }
+  for k in ${REFUSE_HOSTS}; do
+    as_user "${GIT}" -C "${dir}" remote -v | grep -Fiq -e "${k}" && die "${dir} 还有 ${k} 的 remote，按 refuse_remote_hosts 不接入"
+  done
+  slug="$(slug_of "${url}")"
+  [[ -n ${slug} ]] || die "${dir} 的 origin 不是 GitHub：${url}"
+  owned "${slug%%/*}" || die "${slug} 不属于 ${OWNERS}"
+  fork=-
+  v="$(as_user "${GIT}" -C "${dir}" config --get remote.upstream.url || true)"
+  [[ -n ${v} && -n $(slug_of "${v}") ]] && fork="https://github.com/$(slug_of "${v}").git"
+  [[ -n ${T} && ${fork} != - ]] && fork="${BASE}$(slug_of "${v}").git"
+  # 写前快照：值与「不存在」分开记
+  sf="$(state_file "${dir}")"
+  mkdir -p "${STATE}/repos"
+  { printf 'dir\t%s\n' "${dir}"
+    for k in ${KEYS}; do
+      if v="$(as_user "${GIT}" -C "${dir}" config --local --get "${k}")"; then printf '=%s\t%s\n' "${k}" "${v}"; else printf -- '-%s\n' "${k}"; fi
+    done; } > "${sf}"
+  gw="$(gw_path "${slug}")"
+  switch_repo "${dir}" "${slug}" "${fork}" "${gw}" || { restore_repo "${sf}"; rm -f "${sf}"; die "接入 ${dir} 失败，已按写前快照恢复"; }
+  say "已接入：${dir} → ${slug}$([[ ${fork} != - ]] && echo "（fork，上游 ${fork}）")"
+}
+switch_repo() { # switch_repo <客户端目录> <slug> <fork> <网关仓>：建网关仓、登记、改客户端；任一步失败返回非 0
+  local dir="$1" slug="$2" fork="$3" gw="$4" head rc
+  if ! grep -q "^${gw} " "${LIB}/policy/registry"; then
+    as_gg "${GIT}" init --quiet --bare "${gw}" &&
+      as_gg "${GIT}" -C "${gw}" config core.hooksPath "${LIB}/hooks" &&
+      as_gg "${GIT}" -C "${gw}" config uploadpack.hideRefs refs/upstream &&
+      as_gg "${GIT}" -C "${gw}" config receive.hideRefs refs/upstream || return 1
+    # 网关 HEAD 跟 GitHub 默认分支（空仓没有就跳过）
+    head="$(as_gg "${GIT}" ls-remote --symref "${BASE}${slug}.git" HEAD | awk '/^ref:/ { print $2; exit }')"
+    [[ -z ${head} ]] || as_gg "${GIT}" -C "${gw}" symbolic-ref HEAD "${head}" || return 1
+    printf '%s %s %s\n' "${gw}" "${slug}" "${fork}" >> "${LIB}/policy/registry" || return 1
+  fi
+  as_user "${GIT}" -C "${dir}" config remote.origin.url "file://${gw}" || return 1
+  as_user "${GIT}" -C "${dir}" config --unset-all remote.origin.pushurl
+  rc=$?
+  [[ ${rc} == 0 || ${rc} == 5 ]] || return 1
+  as_user "${GIT}" -C "${dir}" config remote.origin.receivepack "$(serve_cmd receive)" &&
+    as_user "${GIT}" -C "${dir}" config remote.origin.uploadpack "$(serve_cmd upload)" &&
+    as_user "${GIT}" -C "${dir}" config user.name "${ID_NAME}" &&
+    as_user "${GIT}" -C "${dir}" config user.email "${ID_EMAIL}" &&
+    as_user "${GIT}" -C "${dir}" ls-remote --quiet origin HEAD > /dev/null &&
+    [[ $(as_user "${GIT}" -C "${dir}" var GIT_COMMITTER_IDENT) == "${IDENTITY}"* ]]
+}
+restore_repo() { # restore_repo <状态文件>：按写前快照恢复客户端仓配置
+  local sf="$1" dir line k
+  dir="$(sed -n 's/^dir\t//p' "${sf}")"
+  while IFS= read -r line; do
+    case "${line}" in
+      =*) k="${line%%$'\t'*}"; as_user "${GIT}" -C "${dir}" config --local "${k#=}" "${line#*$'\t'}" ;;
+      -*) as_user "${GIT}" -C "${dir}" config --local --unset-all "${line#-}" 2> /dev/null || true ;;
+    esac
+  done < "${sf}"
+}
+cmd_remove() {
+  need_root
+  local sf dir
+  if [[ ${1:-} == --all ]]; then
+    for sf in "${STATE}"/repos/*; do [[ -f ${sf} ]] && restore_repo "${sf}" && rm -f "${sf}"; done
+    say "全部仓已恢复到接入前的 remote 与 user.*"
+    return 0
+  fi
+  dir="$(cd "${1:?用法：remove <仓目录>|--all}" && pwd -P)"
+  sf="$(state_file "${dir}")"
+  [[ -f ${sf} ]] || die "${dir} 没有接入记录"
+  restore_repo "${sf}" && rm -f "${sf}"
+  say "已退出网关：${dir}（网关缓存仓保留，uninstall 时一并删）"
+}
+
+# ---- 四阶段 ----
+create_user() {
+  dscl . -read /Users/gitgator > /dev/null 2>&1 && return 0
+  local uid=400
+  while dscl . -list /Users UniqueID | awk '{ print $2 }' | grep -qx "${uid}"; do uid=$((uid + 1)); done
+  ((uid < 500)) || die "400–499 没有空闲 UID"
+  dscl . -create /Users/gitgator
+  dscl . -create /Users/gitgator UniqueID "${uid}"
+  dscl . -create /Users/gitgator PrimaryGroupID 20
+  dscl . -create /Users/gitgator UserShell /usr/bin/false
+  dscl . -create /Users/gitgator NFSHomeDirectory "${GG_HOME}"
+  dscl . -create /Users/gitgator RealName gitGator
+  dscl . -create /Users/gitgator IsHidden 1
+  dscl . -create /Users/gitgator Password '*'
+  mkdir -p "${GG_HOME}" && chown gitgator:staff "${GG_HOME}" && chmod 700 "${GG_HOME}"
+  say "已建系统用户 gitgator（UID ${uid}，无登录 shell，home 700）"
+}
+write_sudoers() {
+  local f=/etc/sudoers.d/gitgator tmp
+  tmp="$(mktemp)"
+  cat > "${tmp}" << EOF
+# gitGator：${SUDO_USER} 只能免密调用网关的三个只读 / 协议入口（bin/gitgator install 生成）
+Defaults!${LIB}/gitgator-serve env_reset
+${SUDO_USER} ALL=(gitgator) NOPASSWD: ${LIB}/gitgator-serve receive *, ${LIB}/gitgator-serve upload *, ${LIB}/gitgator-serve check
+EOF
+  visudo -cf "${tmp}" > /dev/null || die "sudoers 语法校验失败"
+  install -o root -g wheel -m 440 "${tmp}" "${f}" && rm -f "${tmp}"
+}
+ensure_canary() { # ensure_canary <owner> <名字> <private:true|false>
+  local o="$1" n="$2" priv="$3"
+  if [[ -n ${T} ]]; then
+    [[ -d ${T}/github/${o}/${n}.git ]] || "${GIT}" init --quiet --bare "${T}/github/${o}/${n}.git"
+    return 0
+  fi
+  api GET "/repos/${o}/${n}" > /dev/null
+  [[ ${API_CODE} == 200 ]] && return 0
+  if [[ ${o} == "${LOGIN}" ]]; then api POST /user/repos "{\"name\":\"${n}\",\"private\":${priv}}" > /dev/null
+  else api POST "/orgs/${o}/repos" "{\"name\":\"${n}\",\"private\":${priv}}" > /dev/null; fi
+  [[ ${API_CODE} == 201 ]] || die "在 ${o} 下建 ${n} 失败（HTTP ${API_CODE}）"
+}
+canary_client() { # canary_client <slug> → 一个接入网关的临时客户端仓目录
+  local d
+  d="$(as_user mktemp -d "${TMPDIR:-/tmp}/gg-canary.XXXXXX")"
+  as_user "${GIT}" -c init.defaultBranch=main init --quiet "${d}"
+  as_user "${GIT}" -C "${d}" remote add origin "https://github.com/$1.git"
+  cmd_add "${d}" 2> /dev/null || die "canary ${1} 接入失败"
+  echo "${d}"
+}
+probe_push() { # probe_push <客户端目录> <文件名> <内容> → 推一次性分支、推成功就删掉，返回推送的退出码
+  local d="$1" br="gg-probe-$(date +%s)-${RANDOM}" rc
+  printf '%s\n' "$3" > "${d}/$2"
+  as_user "${GIT}" -C "${d}" add -A && as_user "${GIT}" -C "${d}" commit --quiet -m "gitgator probe $2"
+  probe_send "${d}" "HEAD:refs/heads/${br}"
+  rc=$?
+  # 新建的空 canary 第一次推的分支会成为 GitHub 默认分支，删不掉；只此一次，留着不影响
+  ((rc != 0)) || probe_send "${d}" ":refs/heads/${br}" > /dev/null 2>&1 || say "提示：canary 上的 ${br} 没删掉（多半是默认分支）"
+  return "${rc}"
+}
+probe_send() { # probe_send <客户端目录> <refspec>
+  if [[ -n ${T} ]]; then # 测试：send-pack 不跑客户端 hook，等价于 --no-verify，只测网关
+    as_user "${GIT}" -C "$1" send-pack --quiet --receive-pack="$(serve_cmd receive)" \
+      "$(as_user "${GIT}" -C "$1" config --get remote.origin.url | sed 's#^file://##')" "$2"
+  else
+    as_user "${GIT}" -C "$1" push --quiet origin "$2"
+  fi
+}
+
+stage1() {
+  need_root
+  if [[ -z ${T} ]]; then
+    [[ -n ${SUDO_USER} && ${SUDO_USER} != root ]] || die "用 sudo -k 从你自己的账号跑"
+    create_user
+  else
+    mkdir -p "${GG_HOME}"
+  fi
+  local stg h
+  if stage_done 1; then # 重跑只修后面的配置；改规则走 update + activate，不在这里免确认激活
+    say "libexec 已装过，跳过；改规则或升级走 bin/gitgator update + activate"
+  else
+    stg="$(mktemp -d)"
+    stage_files "$([[ -n ${T} ]] && echo WORKTREE || echo HEAD)" "${stg}"
+    h="$(manifest_hash "${stg}")"
+    activate_from "${stg}" "${h}" && rm -rf "${stg}"
+  fi
+  [[ -n ${T} ]] || write_sudoers
+  # 先放一个空值清掉 CommandLineTools 自带 gitconfig 里的 osxkeychain：gitgator 没有钥匙串，留着会弹窗并想多存一份 PAT
+  { as_gg "${GIT}" config --global --replace-all credential.helper '' &&
+    as_gg "${GIT}" config --global --add credential.helper "store --file=${GG_HOME}/.git-credentials"; } || die "给 gitgator 配 credential.helper 失败"
+  if [[ ${CHAIN} == 1 ]]; then /bin/bash "${LIB}/gitgator-chain" "${LIB}" >&2 || die "执行链校验未过"; fi
+  if [[ -z ${T} ]] && ! as_gg /bin/test -s "${GG_HOME}/.git-credentials"; then
+    say "打开签发页：https://github.com/settings/tokens/new?scopes=repo,workflow&description=gitgator（Expiration 选 No expiration）"
+    as_user /usr/bin/open 'https://github.com/settings/tokens/new?scopes=repo,workflow&description=gitgator' || true
+    read_pat "gitgator 的写 PAT"
+    write_secret "${GG_HOME}/.gh-auth-header.new" "Authorization: token ${PAT}"
+    verify_write_pat "${GG_HOME}/.gh-auth-header.new"
+    write_secret "${GG_HOME}/.git-credentials" "https://${LOGIN}:${PAT}@github.com"
+    as_gg /bin/mv "${GG_HOME}/.gh-auth-header.new" "${HDR}"
+    unset PAT
+    say "写 PAT 已存入 gitgator（scope 恰为 repo, workflow，属 ${LOGIN}）"
+  fi
+  # 每个所有者一个私有 canary，login 名下再一个公开的；同一枚 PAT 真实转推，任一不通即停
+  local o d
+  for o in ${OWNERS}; do
+    ensure_canary "${o}" "${CANARY}" true
+    d="$(canary_client "${o}/${CANARY}")" || die "canary ${o} 接入失败"
+    probe_push "${d}" README.md "gitgator canary ${o}" || die "经网关写 ${o}/${CANARY} 失败：不切仓、不撤权"
+    say "转推通过：${o}/${CANARY}"
+  done
+  ensure_canary "${LOGIN}" "${CANARY}-public" false
+  d="$(canary_client "${LOGIN}/${CANARY}-public")" || die "公开 canary 接入失败"
+  probe_push "${d}" README.md 'gitgator canary public' || die "经网关写公开 canary 失败"
+  say "转推通过：${LOGIN}/${CANARY}-public"
+  local priv
+  priv="$(canary_client "${LOGIN}/${CANARY}")" || die "私有 canary 接入失败"
+  gate_cases "${d}" "${priv}"
+  mark 1
+  say "阶段 1 完成。下一步：bin/gitgator read-token（只读 PAT，用你自己的账号跑，可跳过），再 sudo -k bin/gitgator install 2"
+}
+gate_cases() { # 在真实 GitHub 上跑：公开拦关键字、私有放行关键字、两类都拦密钥、workflow scope
+  local pub="$1" priv="$2" kw key
+  kw="$(grep -v '^#' "${LIB}/policy/keywords" | grep -v '^word:' | grep -m1 .)"
+  key="AKIA$(printf 'Q%.0s' {1..16})"
+  # 拒绝必须来自网关扫描器（输出带 [push-scan]），不能是客户端公司 DLP 或网络错误
+  local out
+  out="$(probe_push "${pub}" kw.txt "${kw}" 2>&1)" && die "可见性门：公开 canary 含关键字却被放行"
+  grep -q '\[push-scan\] 拦截' <<< "${out}" || die "可见性门：公开 canary 被拒但不是网关扫描器拒的：${out:0:300}"
+  as_user "${GIT}" -C "${pub}" reset --quiet --hard HEAD~1
+  out="$(probe_push "${priv}" kw.txt "${kw}" 2>&1)" || die "可见性门：私有 canary 含关键字被拒（私有豁免失效，或客户端 DLP 拦了）：${out:0:300}"
+  out="$(probe_push "${priv}" key.txt "${key}" 2>&1)" && die "可见性门：私有 canary 含密钥却被放行"
+  grep -q '\[push-scan\] 拦截' <<< "${out}" || die "可见性门：私有 canary 密钥被拒但不是网关扫描器拒的：${out:0:300}"
+  as_user "${GIT}" -C "${priv}" reset --quiet --hard HEAD~1
+  mkdir -p "${pub}/.github/workflows"
+  probe_push "${pub}" .github/workflows/probe.yml 'on: workflow_dispatch' || die "workflow 门：workflow 文件转推失败（scope 缺 workflow？）"
+  say "可见性门 / workflow 门通过（关键字按可见性、密钥全拦、workflow 可写）"
+}
+stage2() {
+  need_root
+  stage_done 1 || die "先完成阶段 1"
+  local list="${STATE}/candidates" d
+  as_user /usr/bin/find "${SCAN_ROOT}" -maxdepth 5 -name .git -type d -not -path '*/.tmp/*' -not -path '*/node_modules/*' 2> /dev/null |
+    while read -r g; do
+      d="${g%/.git}"
+      s="$(slug_of "$(as_user "${GIT}" -C "${d}" config --get remote.origin.url 2> /dev/null)")"
+      [[ -n ${s} ]] && owned "${s%%/*}" && printf '%s\t%s\n' "${d}" "${s}"
+    done | sort > "${list}"
+  say "待接入 $(wc -l < "${list}" | tr -d ' ') 个仓："
+  cat "${list}" >&2
+  printf '确认全部接入？[y/N] ' > "${TTY_OUT}"
+  read -r yn < "${TTY_IN}"
+  [[ ${yn} == y ]] || die "未确认，未改任何仓"
+  while IFS=$'\t' read -r d _; do
+    ( cmd_add "${d}" ) || { say "接入 ${d} 失败，回退全部"; cmd_remove --all; die "阶段 2 已回退"; }
+  done < "${list}"
+  mark 2
+  say "阶段 2 完成。下一步：bin/gitgator probe allow（撤权前正控，用你自己的账号跑），再 sudo -k bin/gitgator install 3"
+}
+stage3() {
+  need_root
+  stage_done 2 || die "先完成阶段 2"
+  [[ -f ${USER_HOME}/.gitgator-probe-allow ]] || die "先跑 bin/gitgator probe allow（撤权前正控）"
+  local g u
+  [[ -n ${T} ]] || for g in /opt/homebrew/bin/gh /usr/local/bin/gh; do [[ -x ${g} ]] && { as_user "${g}" auth logout --hostname github.com < /dev/null 2> /dev/null || true; }; done
+  [[ -z ${T} ]] && as_user /usr/bin/security find-internet-password -s github.com > /dev/null 2>&1 &&
+    say "注意：Keychain 里还有 github.com 的 internet password，按下面清单一并删"
+  cat >&2 << 'EOF'
+
+[gitgator] 阶段 3：在浏览器里撤旧授权（四个页面会依次打开）
+  1 Applications → Authorized OAuth Apps：撤销 GitHub CLI；其他带 repo 权限的应用逐项决定
+  2 SSH keys：删除本机公钥对应的那条（ssh-keygen -lf ~/.ssh/<key>.pub 看指纹）；本地私钥不用删，别的平台可能还在用
+  3 Personal access tokens（classic 与 fine-grained 两页）：除 gitgator、gitgator-read 外，带 repo / public_repo / 写权限的全部删除
+EOF
+  [[ -n ${T} ]] || for u in https://github.com/settings/applications https://github.com/settings/keys \
+    https://github.com/settings/tokens 'https://github.com/settings/personal-access-tokens'; do
+    as_user /usr/bin/open "${u}" || true
+  done
+  printf '全部撤完后回车继续（撤完立刻经网关对三个所有者的 canary 各推一次）' > "${TTY_OUT}"
+  read -r _ < "${TTY_IN}"
+  local o d
+  for o in ${OWNERS}; do
+    d="$(canary_client "${o}/${CANARY}")" || die "canary ${o} 接入失败"
+    probe_push "${d}" README.md "after revoke ${o}" || die "撤权后经网关写 ${o} 失败：网关凭据被误撤？"
+  done
+  mark 3
+  say "阶段 3 完成。下一步：bin/gitgator probe deny（用你自己的账号跑），通过后 install 4 记签收"
+}
+stage4() {
+  need_root
+  stage_done 3 || die "先完成阶段 3"
+  [[ -f ${USER_HOME}/.gitgator-probe-deny ]] || die "先跑 bin/gitgator probe deny（撤权后负验收）"
+  mark 4
+  say "四阶段完成。日常：bin/gitgator check（可挂调度器）"
+}
+# ---- 一键安装：以你的账号跑，root 阶段自己调 sudo；你的账号那几步（read-token、probe）不经 sudo，环境原样 ----
+ask() { # ask <提示> <默认值> → 读终端一行，空则用默认值
+  local a
+  printf '%s%s：' "$1" "${2:+（回车用 $2）}" > "${TTY_OUT}"
+  IFS= read -r a < "${TTY_IN}"
+  printf '%s' "${a:-$2}"
+}
+init_config() { # 缺配置时问 login / owners / identity，写出 config；关键字表要你亲手改过才继续
+  local c="${CONF_DIR}/config" login owners id ident f
+  mkdir -p "${CONF_DIR}"
+  if [[ ! -f ${c} ]]; then
+    login="$(ask 'GitHub 账号（写 PAT 所属的 login）' '')"
+    [[ ${login} =~ ^[A-Za-z0-9-]+$ ]] || die "login 不合法：${login}"
+    owners="$(ask '哪些账号 / 组织的仓走网关（空格分隔）' "${login}")"
+    id="$("${CURL}" -sS --max-time 20 "${API}/users/${login}" 2> /dev/null | json_num id)"
+    ident="$(ask '提交身份' "${login} <${id:+${id}+}${login}@users.noreply.github.com>")"
+    printf '# 由 bin/gitgator install --init 生成；字段说明见本仓 examples/config\nowners = %s\nlogin = %s\nidentity = %s\n' \
+      "${owners}" "${login}" "${ident}" > "${c}"
+    say "已写 ${c}"
+  fi
+  for f in keywords allow; do [[ -f ${CONF_DIR}/${f} ]] || cp "${SRC}/examples/${f}" "${CONF_DIR}/${f}"; done
+  while cmp -s "${CONF_DIR}/keywords" "${SRC}/examples/keywords"; do
+    say "关键字表还是示例：把 ${CONF_DIR}/keywords 换成你自己的词（公司名、内网域名、客户名），保存后回车"
+    [[ -n ${T} ]] || /usr/bin/open -t "${CONF_DIR}/keywords" || true
+    read -r _ < "${TTY_IN}" || die "关键字表仍是示例"
+  done
+  load_config
+}
+as_root() { # as_root [-k] <子命令…>：以 root 重跑本脚本；-k 先作废 sudo 缓存、当场要密码
+  local k=''
+  [[ $1 == -k ]] && { k=-k; shift; }
+  if [[ -n ${T} ]]; then "$0" "$@"; else /usr/bin/sudo ${k} "$0" "$@"; fi
+}
+cmd_init() {
+  [[ ${EUID} != 0 ]] || die "install --init 用你自己的账号跑，不要 sudo：root 的阶段它会自己调 sudo"
+  local s
+  init_config
+  # 第一次 sudo -k 当场要密码；后面几次沿用这个终端的 sudo 授权（macOS 默认按终端记，agent 的 shell 用不上），结束时 sudo -k 作废
+  stage_done 1 || as_root -k install 1 || die "阶段 1 未完成；修好后重跑 bin/gitgator install --init"
+  if [[ -z ${T} ]] && ! /usr/bin/security find-generic-password -s gitgator-gh-read > /dev/null 2>&1; then
+    [[ $(ask '现在签只读 PAT 给 bin/gh-read 用吗？[y/N]' n) == y ]] && { "$0" read-token || say "只读 PAT 没配好，跳过；以后单独跑 bin/gitgator read-token"; }
+  fi
+  for s in 2 3 4; do
+    if ! stage_done "${s}"; then
+      [[ ${s} == 3 && ! -f ${HOME}/.gitgator-probe-allow ]] && { "$0" probe allow || die "撤权前正控未过；修好后重跑 install --init"; }
+      [[ ${s} == 4 && ! -f ${HOME}/.gitgator-probe-deny ]] && { "$0" probe deny || die "撤权后负验收未过：按上面逐条撤掉，再重跑 install --init"; }
+      as_root install "${s}" || die "阶段 ${s} 未完成；修好后重跑 bin/gitgator install --init"
+    fi
+  done
+  [[ -n ${T} ]] || /usr/bin/sudo -k
+  say "安装完成。日常照常 git push；自检 bin/gitgator check"
+}
+cmd_install() {
+  case "${1:-}" in
+    --init) cmd_init ;;
+    1) stage1 ;; 2) stage2 ;; 3) stage3 ;; 4) stage4 ;;
+    '') local s; for s in 1 2 3 4; do stage_done "${s}" || { "stage${s}"; return; }; done; say "四阶段都已完成" ;;
+    *) die "install 只接受 1–4" ;;
+  esac
+}
+
+# ---- update / activate ----
+cmd_update() {
+  local c="${1:-HEAD}" d h
+  d="/tmp/gitgator-stage.$$"
+  stage_files "${c}" "${d}"
+  h="$(manifest_hash "${d}")"
+  mv "${d}" "/tmp/gitgator-stage.${h}"
+  diff -ru -x conf -x registry "${LIB}" "/tmp/gitgator-stage.${h}" >&2 || true
+  say "以上是 ${c} 与已装版本的差异。确认后执行：sudo -k bin/gitgator activate ${h}"
+}
+cmd_activate() {
+  need_root
+  local h="${1:?用法：activate <清单哈希>}"
+  activate_from "/tmp/gitgator-stage.${h}" "${h}"
+  rm -rf "/tmp/gitgator-stage.${h}"
+}
+
+# ---- check（经网关只读入口，以 gitgator 身份跑；只输出布尔与计数）----
+cmd_check() {
+  local fail=0 sf dir url
+  if [[ -n ${T} ]]; then "${LIB}/gitgator-serve" check || fail=1
+  else (cd / && /usr/bin/sudo -n -u gitgator "${LIB}/gitgator-serve" check) || fail=1; fi
+  for sf in "${STATE}"/repos/*; do
+    [[ -f ${sf} ]] || continue
+    dir="$(sed -n 's/^dir\t//p' "${sf}")"
+    [[ -d ${dir} ]] || { echo "仓已不在：${dir}"; continue; }
+    url="$("${GIT}" -C "${dir}" config --get remote.origin.url)"
+    [[ ${url} == file://${GG_HOME}/repos/* ]] || { echo "未走网关：${dir}"; fail=1; }
+  done
+  ((fail == 0)) && echo "check ok"
+  return "${fail}"
+}
+
+# ---- rotate / uninstall ----
+cmd_rotate() {
+  need_root
+  [[ -z ${T} ]] || die "rotate 只在真实环境跑"
+  say "打开签发页，新 PAT 只勾 repo、workflow"
+  as_user /usr/bin/open 'https://github.com/settings/tokens/new?scopes=repo,workflow&description=gitgator' || true
+  read_pat "新的 gitgator 写 PAT"
+  write_secret "${GG_HOME}/.gh-auth-header.new" "Authorization: token ${PAT}"
+  verify_write_pat "${GG_HOME}/.gh-auth-header.new"
+  write_secret "${GG_HOME}/.git-credentials.new" "https://${LOGIN}:${PAT}@github.com"
+  unset PAT
+  # 用新 PAT 直接正向写一次公开 canary（一次性分支，写完删）
+  local br="gg-rotate-$(date +%s)"
+  as_gg "${GIT}" -c credential.helper= -c "credential.helper=store --file=${GG_HOME}/.git-credentials.new" \
+    push --quiet "https://github.com/${LOGIN}/${CANARY}-public.git" "+$(as_gg "${GIT}" -C "$(gw_path "${LOGIN}/${CANARY}-public")" rev-parse HEAD):refs/heads/${br}" ||
+    die "新 PAT 写 canary 失败，未替换"
+  as_gg "${GIT}" -c credential.helper= -c "credential.helper=store --file=${GG_HOME}/.git-credentials.new" \
+    push --quiet "https://github.com/${LOGIN}/${CANARY}-public.git" ":refs/heads/${br}" || true
+  local ts
+  ts="$(date +%Y%m%d%H%M%S)"
+  as_gg /bin/sh -c 'umask 077 && mkdir -p "$1/pending-revoke" && mv "$1/.gh-auth-header" "$1/pending-revoke/'"${ts}"'.header" && rm -f "$1/.git-credentials" &&
+    mv "$1/.gh-auth-header.new" "$1/.gh-auth-header" && mv "$1/.git-credentials.new" "$1/.git-credentials"' sh "${GG_HOME}"
+  say "已换成新 PAT。现在到 https://github.com/settings/tokens 删除旧的 gitgator（创建时间更早的那枚）；之后 bin/gitgator check 确认旧 PAT 已失效（401）才清掉待吊销记录"
+}
+cmd_uninstall() {
+  need_root
+  [[ -z ${T} ]] && as_gg /bin/sh -c 'ls "$1"/pending-revoke/* > /dev/null 2>&1' sh "${GG_HOME}" &&
+    die "还有待吊销的旧 PAT：先到网页删掉，再 bin/gitgator check 确认 401"
+  if [[ -z ${T} ]]; then
+    say "到 https://github.com/settings/tokens 删除名为 gitgator 的 PAT，删完回车"
+    as_user /usr/bin/open https://github.com/settings/tokens || true
+    read -r _ < /dev/tty
+    api GET /user > /dev/null
+    [[ ${API_CODE} == 401 ]] || die "gitgator 的 PAT 仍有效（HTTP ${API_CODE}），未卸载；删掉后重跑"
+  fi
+  cmd_remove --all
+  if [[ -z ${T} ]]; then
+    rm -f /etc/sudoers.d/gitgator
+    dscl . -delete /Users/gitgator
+    rm -rf "${GG_HOME}"
+  fi
+  rm -rf "${LIB}" "${STATE}"
+  say "已卸载。各仓 remote 与 user.* 已恢复；你的 GitHub 写授权没有恢复：需要直推时在网页加 SSH key 或 gh auth login"
+}
+
+# ---- 只读 PAT 与你的账号直写探针 ----
+cmd_read_token() {
+  [[ ${EUID} != 0 ]] || die "用你自己的账号跑，不要 sudo"
+  say "打开签发页：Resource owner 选 ${LOGIN}，Repository access 选 Public repositories，不加任何权限，Expiration 选 No expiration"
+  /usr/bin/open 'https://github.com/settings/personal-access-tokens/new?name=gitgator-read&description=read-only+public&expires_in=none' || true
+  say "签好后复制，在下面 security 的提示里粘贴"
+  /usr/bin/security add-generic-password -U -s gitgator-gh-read -a "${LOGIN}" -w || die "存 Keychain 失败"
+  /usr/bin/pbcopy < /dev/null
+  local d code h
+  d="$(mktemp -d)" && chmod 700 "${d}"
+  printf 'Authorization: token %s\n' "$(/usr/bin/security find-generic-password -s gitgator-gh-read -w)" > "${d}/h"
+  h="$(/usr/bin/curl -sS -D - -o /dev/null -H @"${d}/h" "${API}/repos/${LOGIN}/${CANARY}-public")"
+  [[ ${h} =~ HTTP/[0-9.]+\ 200 && $(grep -i '^x-ratelimit-limit:' <<< "${h}" | tr -dc 0-9) == 5000 ]] ||
+    { rm -rf "${d}"; die "发放门：认证读取公开仓未得 200 / 限额 5000"; }
+  code="$(/usr/bin/curl -sS -o /dev/null -w '%{http_code}' -X PUT -H @"${d}/h" --data '{"message":"gg read gate","content":"eA=="}' \
+    "${API}/repos/${LOGIN}/${CANARY}-public/contents/gg-read-gate-$(date +%s)")"
+  rm -rf "${d}"
+  [[ ${code} == 403 ]] || die "发放门：只读 PAT 的 API 写入返回 ${code}，不是 403；去网页删掉这枚重签"
+  say "只读 PAT 通过发放门（读 200 / 限额 5000，写 403），存在 Keychain gitgator-gh-read；用法 bin/gh-read"
+}
+cmd_probe() { # 你的账号的 SSH / HTTPS / API 三条直写路径；allow = 撤权前正控，deny = 撤权后负验收
+  local want="${1:?用法：probe allow|deny}" d br out code tok h fail=0 r
+  [[ ${EUID} != 0 ]] || die "用你自己的账号跑，不要 sudo"
+  for r in "${LOGIN}/${CANARY}-public" "${LOGIN}/${CANARY}"; do
+    d="$(mktemp -d)"
+    "${GIT}" -c init.defaultBranch=main init --quiet "${d}"
+    "${GIT}" -C "${d}" commit --quiet --allow-empty -m "gitgator direct probe"
+    # SSH：判 push 本身
+    br="gg-probe-$(date +%s)-ssh"
+    out="$("${GIT}" -C "${d}" push "git@github.com:${r}.git" "HEAD:refs/heads/${br}" 2>&1)" && code=ok || code=no
+    [[ ${code} != ok ]] || "${GIT}" -C "${d}" push --quiet "git@github.com:${r}.git" ":refs/heads/${br}" > /dev/null 2>&1 || true # 正控写进去的分支顺手删
+    if [[ ${want} == allow && ${code} == no ]] && grep -q 'Permission denied (publickey)' <<< "${out}"; then
+      say "正控跳过：${r} SSH（GitHub 上本来就没有你这台机器的 SSH 公钥，无可撤；probe deny 照测）"
+    else
+      judge "${want}" "${r} SSH" "${code}" "${out}" 'Permission denied \(publickey\)|denied to|not granted|ERROR: Permission' || fail=1
+    fi
+    # HTTPS：你的账号的 git 凭据（osxkeychain / gh helper，无交互）
+    br="gg-probe-$(date +%s)-https"
+    out="$(GIT_TERMINAL_PROMPT=0 "${GIT}" -C "${d}" push "https://github.com/${r}.git" "HEAD:refs/heads/${br}" 2>&1)" && code=ok || code=no
+    [[ ${code} != ok ]] || GIT_TERMINAL_PROMPT=0 "${GIT}" -C "${d}" push --quiet "https://github.com/${r}.git" ":refs/heads/${br}" > /dev/null 2>&1 || true # 正控写进去的分支顺手删
+    if [[ ${want} == allow && ${code} == no ]] && grep -Eq 'could not read Username|terminal prompts disabled' <<< "${out}"; then
+      say "正控跳过：${r} HTTPS（你的账号本来就没有 github.com 的 HTTPS 凭据，无可撤；probe deny 照测）"
+    else
+      judge "${want}" "${r} HTTPS" "${code}" "${out}" 'Permission .* denied|Write access to repository not granted|could not read Username|Authentication failed|terminal prompts disabled' || fail=1
+    fi
+    # API：你的账号能找到的 token（gh、环境变量）
+    tok="$({ /opt/homebrew/bin/gh auth token || /usr/local/bin/gh auth token; } 2> /dev/null || printf '%s' "${GH_TOKEN:-${GITHUB_TOKEN:-}}")"
+    if [[ ${want} == allow && -z ${tok} ]]; then
+      say "正控跳过：${r} API（你的账号本来就没有 GitHub token，无可撤；probe deny 照测）"
+      rm -rf "${d}"; continue
+    fi
+    h="$(mktemp)"
+    out="$(/usr/bin/curl -sS -D "${h}" -o /dev/null -w '%{http_code}' -X PUT ${tok:+-H "Authorization: token ${tok}"} \
+      --data '{"message":"gg probe","content":"eA=="}' "${API}/repos/${r}/contents/gg-probe-$(date +%s)-api")"
+    unset tok
+    case "${out}" in
+      201) code=ok ;;
+      401) code=no ;;
+      403) [[ $(grep -i '^x-ratelimit-remaining:' "${h}" | tr -dc 0-9) -gt 0 ]] && code=no || code=ratelimit ;;
+      404) # 私有仓的隐匿式拒绝：只在撤权前正控已对同一目标写成功时才算
+        [[ ${r} == *"${CANARY}" && -f ${HOME}/.gitgator-probe-allow ]] && code=no || code=other ;;
+      *) code=other ;;
+    esac
+    rm -f "${h}"
+    judge "${want}" "${r} API" "${code}" "HTTP ${out}" '.' || fail=1
+    rm -rf "${d}"
+  done
+  ((fail == 0)) || die "probe ${want} 未通过，按上面逐条处理"
+  # 记在你的家目录供 install 3 / 4 核对顺序；这只是流程提醒，同账号可伪造，签收以这里的输出为准
+  date '+%F %T' > "${HOME}/.gitgator-probe-${want}" && say "probe ${want} 通过"
+}
+judge() { # judge <allow|deny> <标签> <ok|no|...> <输出> <拒绝特征正则>
+  if [[ $1 == allow ]]; then
+    [[ $3 == ok ]] && { say "正控通过：$2"; return 0; }
+    say "正控失败：$2（$(head -c 200 <<< "$4")）"; return 1
+  fi
+  [[ $3 == no ]] && grep -Eq "$5" <<< "$4" && { say "已拒：$2"; return 0; }
+  say "负验收未过：$2 结果 $3（$(head -c 200 <<< "$4")）"; return 1
+}
+
+CMD="${1:-}"
+shift || true
+case "${CMD} ${1:-}" in "install --init") ;; install* | add* | update* | rotate* | read-token* | probe*) load_config ;; esac
+case "${CMD}" in
+  install) cmd_install "$@" ;;
+  add) cmd_add "$@" ;;
+  remove) cmd_remove "$@" ;;
+  update) cmd_update "$@" ;;
+  activate) cmd_activate "$@" ;;
+  check) cmd_check ;;
+  rotate) cmd_rotate ;;
+  uninstall) cmd_uninstall ;;
+  read-token) cmd_read_token ;;
+  probe) cmd_probe "$@" ;;
+  *) sed -n '2,20p' "$0" >&2; exit 2 ;;
+esac
