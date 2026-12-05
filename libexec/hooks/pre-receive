@@ -9,6 +9,8 @@
 # d git push --atomic --force-with-lease 到 GitHub，租约值 = 快照值
 # e d 没有明确结果（无 porcelain 的 Done 行）→ 再读 GitHub：全部 ref 等于目标记成功，否则记「结果未知」并拒
 # 退出   0 → receive-pack 更新网关缓存；非 0 → 本地拒收（a–c 时 GitHub 未动）
+# 日志   每次推送退出时往 GG_LOG 追加一行（gitgator-log.pl）：仓、ref、提交数、判决与停在哪一段、命中类别与位置、可见性、
+#        转推结果、耗时。不记令牌、命中原文、关键词、邮箱
 # =============================================================================
 set -u
 lib="$(cd "${0%/*}/.." && pwd -P)"
@@ -29,6 +31,19 @@ net=(-c http.lowSpeedLimit=1 -c http.lowSpeedTime=30)
 
 input="$(cat)"
 [[ -n ${input} ]] || exit 0
+t0="$(date +%s)" stage=snapshot commits=0 forward='' snapfile='' scanout=''
+audit() { # EXIT：$? 是退出码；写日志失败不改退出码
+  local rc=$? a=() r h
+  while read -r _ _ r; do [[ -n ${r} ]] && a+=("ref=${r}"); done <<< "${input}"
+  [[ -n ${scanout} && -s ${scanout} ]] && while IFS= read -r h; do a+=("${h}"); done < "${scanout}"
+  ((rc == 0)) && stage=done
+  [[ -z ${GG_LOG:-} ]] || /usr/bin/perl "${lib}/gitgator-log.pl" "${GG_LOG}" route=gateway repo="${slug}" \
+    verdict="$( ((rc == 0)) && echo allow || echo deny)" stage="${stage}" commits="${commits}" forward="${forward}" \
+    secs="$(($(date +%s) - t0))" ${a[@]+"${a[@]}"}
+  rm -f "${snapfile}" "${scanout}"
+  return "${rc}"
+}
+trap audit EXIT
 
 # a 快照与 old 比对
 snapshot="$("${git}" "${net[@]}" ls-remote "${upstream}" < /dev/null)" || fail "$(msg recv.main.3 "${slug}")"
@@ -47,37 +62,43 @@ while read -r old new ref; do
 done <<< "${input}"
 
 # b 身份
+stage=identity
 want="$(head -n1 "${lib}/policy/identity")"
 while read -r old new ref; do
   [[ ${new} =~ ${zero} ]] && continue
   log="$("${git}" log --format='%h %an <%ae> | %cn <%ce>' "${new}" --not --all)" || fail "$(msg recv.main.7 "${ref}")"
+  [[ -z ${log} ]] || commits=$((commits + $(grep -c '' <<< "${log}")))
   bad="$(printf '%s\n' "${log}" |
     awk -F ' \\| ' -v w="${want}" '{ split($1, a, " "); id = substr($1, length(a[1]) + 2); if (id != w || $2 != w) print }')"
   [[ -z ${bad} ]] || fail "$(msg recv.main.8 "${ref}" "${want}" "${bad}")"
 done <<< "${input}"
 
 # c 内容（目的地已有的提交用 a 的快照，不再问一次 GitHub）
-snapfile="$(mktemp)" || fail "$(msg gg.cmd_check.5)"
-trap 'rm -f "${snapfile}"' EXIT
+stage=scan
+snapfile="$(mktemp)" && scanout="$(mktemp)" || fail "$(msg gg.cmd_doctor.5)"
 printf '%s\n' "${snapshot}" > "${snapfile}"
-printf '%s\n' "${input}" | /usr/bin/perl "${lib}/push-scan.pl" --server "${lib}/policy" "${GG_CURL}" "${GG_HOME}/.gh-auth-header" "${slug}" "${snapfile}" "${upstream}" || exit 1
+printf '%s\n' "${input}" | GG_SCAN_OUT="${scanout}" /usr/bin/perl "${lib}/push-scan.pl" --server "${lib}/policy" "${GG_CURL}" "${GG_HOME}/.gh-auth-header" "${slug}" "${snapfile}" "${upstream}" || exit 1
 
 # d 转推（转推子进程去掉 GIT_QUARANTINE_PATH：本地 bare 上游会因它拒收；HTTPS 上游不受影响，对象仍经 GIT_OBJECT_DIRECTORY 读到）
+stage=forward
 out="$(env -u GIT_QUARANTINE_PATH "${git}" "${net[@]}" push --porcelain --atomic "${leases[@]}" "${upstream}" "${specs[@]}" 2>&1 < /dev/null)"
 rc=$?
 if [[ ${rc} == 0 ]]; then
+  forward=ok
   exit 0
 fi
 if grep -q '^Done$' <<< "${out}" || grep -q '^!' <<< "${out}"; then
+  forward=rejected
   fail "$(msg recv.main.9 "${out}")"
 fi
 
 # e 结果不明 → 读回对账
+stage=readback forward=unknown
 after="$("${git}" "${net[@]}" ls-remote "${upstream}" < /dev/null)" || fail "$(msg recv.main.10)"
 ok=1
 while read -r old new ref; do
   got="$(awk -v r="${ref}" '$2 == r { print $1; exit }' <<< "${after}")"
   if [[ ${new} =~ ${zero} ]]; then [[ -z ${got} ]] || ok=0; else [[ ${got} == "${new}" ]] || ok=0; fi
 done <<< "${input}"
-[[ ${ok} == 1 ]] && exit 0
+[[ ${ok} == 1 ]] && { forward=ok-readback; exit 0; }
 fail "$(msg recv.main.11 "${out}")"

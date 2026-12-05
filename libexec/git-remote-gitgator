@@ -119,6 +119,12 @@ fi
 
 url="${2:-}"
 route "${url}"
+# 推送日志（你的账号，可被改，只用来看功能是否正常）：分流结果、host、仓路径；拒因已去掉 userinfo，不记 URL 原文
+logd="${HOME}/.local/state/gitgator"
+r="${path:-}" r="${r%.git}" r="${r#/}" why=()
+[[ ${ROUTE} == refuse ]] && why=("reason=${INFO}")
+mkdir -p "${logd}" 2> /dev/null &&
+  /usr/bin/perl "${here}/gitgator-log.pl" "${logd}/route.jsonl" route="${ROUTE}" host="${host:-}" repo="${r}" ${why[@]+"${why[@]}"} > /dev/null
 [[ ${ROUTE} == refuse ]] && fail "${INFO}"
 if [[ ${ROUTE} == pass && ${scheme} == http* ]]; then
   exec "$("${GG_GIT}" --exec-path)/git-remote-https" "$1" "${url}"

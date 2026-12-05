@@ -38,10 +38,10 @@ gitGator 换了个位置做检查：**写凭据不在你的账号里**。
 git fetch / pull / clone → 用只读令牌直连 GitHub，网关不参与
 ```
 
-- 写 PAT 只存在 `/Users/gitgator`（权限 700）。安装时撤掉这台机器上的写权限（本机的 gh 登录、本机在 GitHub 上的 SSH 公钥、存在本机的写 PAT），再给你的账号每个 owner 签一枚只读令牌（fine-grained、Contents 只读、有效期随你选，可以不限期；有到期日的，到期前 30 天每日 `check` 提醒续签），拉取照常。别的设备和 CI 上的凭据不动。
+- 写 PAT 只存在 `/Users/gitgator`（权限 700）。安装时撤掉这台机器上的写权限（本机的 gh 登录、本机在 GitHub 上的 SSH 公钥、存在本机的写 PAT），再给你的账号每个 owner 签一枚只读令牌（fine-grained、Contents 只读、有效期随你选，可以不限期；有到期日的，到期前 30 天每日 `doctor` 提醒续签），拉取照常。别的设备和 CI 上的凭据不动。
 - 以后新 clone 的仓不用做任何事：全局改写接住所有推送。
 - 网关代码和规则在 root 所有的 `/usr/local/libexec/gitgator`，你的账号改不了；改规则要 `sudo -k` 输密码，并核对清单哈希。
-- 客户端怎么折腾都没用：`--no-verify`、改 `core.hooksPath`、换 GUI，判决都在 gitgator 的进程里做。agent 删掉改写规则或 helper，推 GitHub 照样因没有写凭据失败，每日 `check` 会报出来。
+- 客户端怎么折腾都没用：`--no-verify`、改 `core.hooksPath`、换 GUI，判决都在 gitgator 的进程里做。agent 删掉改写规则或 helper，推 GitHub 照样因没有写凭据失败，每日 `doctor` 会报出来。
 - 网关缓存落后、GitHub 拒收、网络超时，都按 fail-closed 处理：不确定就不放行，也不误报成功。
 
 ## 拦什么
@@ -89,6 +89,8 @@ bin/gitgator install --init   # 用你自己的账号跑；需要 root 的步骤
 `--init` 分七步，每次只问一件事：先选界面语言（中文或英文），再问 GitHub 登录名、owners 和提交身份；关键字表；GitHub 以外放行哪些 host；然后建网关、配写 PAT、把你的写权限换成只读令牌、开全局推送改写。只在需要 root 的步骤调 `sudo`。有三件事仍要你亲手做，这是故意的：签写 PAT、签只读令牌、在浏览器里撤掉本机的写凭据。中途停了就再跑同一条命令，从断点续。加 `--dry-run` 可以先看它会做的每个动作（打印「将执行：…」），不改任何东西。
 
 每一步的细节见 [docs/manual.md](docs/manual.md)。
+
+装完后 `bin/gitgator doctor` 做自检（加 `--fix` 逐项问过后修能自动修的），`bin/gitgator log` 看最近的推送，来自两份脱敏日志：网关的 `/var/log/gitgator/push.jsonl` 和分流日志 `~/.local/state/gitgator/route.jsonl`。
 
 ## 代价
 

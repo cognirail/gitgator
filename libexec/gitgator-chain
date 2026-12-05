@@ -45,7 +45,7 @@ fi
 core="$("${GG_GIT}" --exec-path)" || { echo "$(msg chain.main.2 "${GG_GIT}")"; exit 1; }
 bad="$(scan "${GG_GIT}" "${core}/git-remote-https" "${core}/git-credential-store" "${core}/git-receive-pack" \
   "${core}/git-upload-pack" /usr/bin/curl /usr/bin/perl /bin/bash /usr/bin/env /usr/bin/awk \
-  "${lib}/gitgator-serve" "${lib}/gitgator-chain" "${lib}/gitgator-check" "${lib}/hooks/pre-receive" "${lib}/push-scan.pl" "${lib}/conf" \
+  "${lib}/gitgator-serve" "${lib}/gitgator-chain" "${lib}/gitgator-check" "${lib}/hooks/pre-receive" "${lib}/push-scan.pl" "${lib}/gitgator-log.pl" "${lib}/conf" \
   "${loader[@]}" "${lib}/policy/keywords" "${lib}/policy/allow" "${lib}/policy/identity" "${lib}/policy/owners")"
 [[ -z ${bad} ]] && { echo ok; exit 0; }
 while IFS=$'\t' read -r kind p uid gid mode f; do

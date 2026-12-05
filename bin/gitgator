@@ -9,7 +9,8 @@
 #                                不写文件、不 sudo、不改 gitconfig、不调 GitHub 写接口；要已有 config
 #   update [<rev>]         user  导出本仓该版本的网关文件 + 你的 policy 到 /tmp，显示与已装版本的差异和清单哈希
 #   activate <哈希>        root  重算暂存区哈希，等于确认值才替换 libexec
-#   check                  user  只读自检：执行链、写令牌、待吊销、全局改写与 helper、只读令牌、本机直写、绕过改写的推送地址
+#   doctor [--fix]         user  自检：执行链、写令牌、待吊销、全局改写与 helper、只读令牌、本机直写、绕过改写的推送地址；--fix 逐项确认后修能自动修的
+#   log [条数]             user  推送日志：网关的与 helper 的合并，按时间倒序（脱敏，不含令牌、命中原文、关键词、邮箱）
 #   visibility [owner/repo] user  只读：经网关问 GitHub API，输出推送时按私有 / 公开 / 未能确认（按公开）哪种处理；不带参数取当前目录 origin
 #   rotate                root  读入新写 PAT，用私有 canary 验证后替换；旧 PAT 进待吊销区
 #   read-token             user  每个 owner 签一枚只读令牌存 Keychain，配 credential helper 与 SSH 拉取改走 HTTPS，过发放门
@@ -35,11 +36,13 @@ if [[ -n ${T} ]]; then
   GIT="${GITGATOR_TEST_GIT:-${GIT}}" HELPER_LINK="${T}/bin/git-remote-gitgator" SECURITY="${T}/fake-security" UCURL="${T}/fake-user-curl"
   SUDOERS="${T}/sudoers.d/gitgator" DSCL="${T}/fake-dscl" SUDO="${T}/fake-sudo" # fake-sudo：记调用、不提权，照跑后面的命令
   STAGE="${T}/tmp/gitgator-stage" # update 的暂存目录前缀：测试落在测试根里，不碰共享的 /tmp
+  LOG_DIR="${T}/log"
   ME_EUID="${GITGATOR_TEST_EUID:-${EUID}}" # 测试可装成 root 走 root 分支（身份切换都经 fake-sudo，不提权）
 else
   LIB=/usr/local/libexec/gitgator GG_HOME=/Users/gitgator STATE=/var/db/gitgator BASE=https://github.com/ CURL=/usr/bin/curl CHAIN=1
   HELPER_LINK=/usr/local/bin/git-remote-gitgator SECURITY=/usr/bin/security UCURL=/usr/bin/curl # UCURL：以你的账号调 GitHub（只读令牌）
   SUDOERS=/etc/sudoers.d/gitgator DSCL=/usr/bin/dscl SUDO=/usr/bin/sudo STAGE=/tmp/gitgator-stage ME_EUID="${EUID}"
+  LOG_DIR=/var/log/gitgator
 fi
 # 你的全局 gitconfig 里 gitGator 写的键：推送全部改写到 gitgator::；拉取 SSH 改走 HTTPS、凭据按 owner 取只读令牌
 # 推送：每个前缀一条 url."gitgator::<前缀>".pushInsteadOf = <前缀>。insteadOf 会吃掉匹配的前缀，
@@ -49,7 +52,7 @@ push_key() { echo "url.gitgator::$1.pushInsteadOf"; }
 READ_KEY='url.https://github.com/.insteadOf' READ_FROM='git@github.com:'
 CRED_KEY='credential.https://github.com.helper' CRED_PATH_KEY='credential.https://github.com.useHttpPath'
 KC_SERVICE=gitgator-gh-read # Keychain 只读令牌：服务名固定，账号 = owner
-READ_RENEW_DAYS=30          # 只读令牌剩余天数少于它：check 提示续签，read-token 重签
+READ_RENEW_DAYS=30          # 只读令牌剩余天数少于它：doctor 提示续签，read-token 重签
 SUDOERS_MARK='# gitGator：'      # sudoers 文件首行前缀：uninstall 凭它认归属
 SUDO_USER="${SUDO_USER:-$(id -un)}"
 TTY_IN=/dev/tty TTY_OUT=/dev/tty
@@ -61,20 +64,22 @@ else
   CONF_DIR="${USER_HOME}/.config/gitgator"
 fi
 GCFG="${USER_HOME}/.gitconfig" GCFG_BAK="${USER_HOME}/.gitconfig.gitgator-backup"
+ROUTE_LOG_DIR="${USER_HOME}/.local/state/gitgator" # helper 在你的账号里写的分流日志（GG_LOG 是网关写的那份）
 RR_ORIG="${USER_HOME}/.gitconfig.gitgator-orig" RR_WROTE="${USER_HOME}/.gitconfig.gitgator-wrote" # 拉取三键：安装前的原值、gitGator 写完后的值
 
 say() { printf '[gitgator] %s\n' "$*" >&2; }
 msg_lead() { local f; f="$(msg "$1" '%s')"; printf '%s' "${f%%\%s*}"; } # msg_lead <key>：文案里第一个 %s 之前的部分
 die() { msg gg.die "$*" >&2; exit 1; }
 need_root() { ((DRY)) || [[ -n ${T} || ${ME_EUID} == 0 ]] || die "$(msg gg.need_root.1 "${CMD}")"; }
-DRY=0 DRY_MARKS='' # DRY_MARKS：预演里「已记完成」的步骤与前置（4–7、probe-allow、probe-deny、read-route），后面的判断当它已做
-# run <说明> <命令…>：install 的每个写动作都经它；预演只打「将执行」，真跑成功后打「已执行」，两边说明逐行一致
+DRY=0 IN_INIT=0 DRY_MARKS='' # IN_INIT：install <步> 由 install --init 调起（不打「下一步」提示）； DRY_MARKS：预演里「已记完成」的步骤与前置（4–7、probe-allow、probe-deny、read-route），后面的判断当它已做
+# run <说明> <命令…>：install 的每个写动作都经它；预演打「将执行」+ 完整说明，真跑成功后只打说明的标题（第一个冒号或括号之前）
 run() {
-  local what="$1"
+  local what="$1" head
   shift
   if ((DRY)); then say "$(msg gg.run.1 "${what}")"; return 0; fi
   "$@" || return
-  say "$(msg gg.run.2 "${what}")"
+  head="${what%%：*}" head="${head%%（*}" head="${head%%: *}" head="${head%% (*}"
+  say "$(msg gg.run.2 "${head}")"
 }
 # 身份切换只在这三处（as_gg、as_user、as_root）：预演一律不调 sudo，同进程跑只读的那部分
 as_gg() {
@@ -186,7 +191,12 @@ route_label() {
       r="$(cd "$1" && as_user "${LIB}/git-remote-gitgator" --route "${2#gitgator::}")" || r="refuse"$'\t'"$(msg gg.route_label.1)"
       case "${r%%$'\t'*}" in gateway) echo "$(msg gg.route_label.2 "${r#*$'\t'}")" ;; pass) echo "$(msg gg.route_label.3 "${r#*$'\t'}")" ;; *) echo "$(msg gg.route_label.4 "${r#*$'\t'}")" ;; esac
       ;;
-    *) if is_local_url "$2"; then echo "$(msg gg.route_label.5)"; else echo "$(msg gg.route_label.6)"; fi ;;
+    *)
+      if is_local_url "$2"; then echo "$(msg gg.route_label.5)"; return; fi
+      # 显式 pushurl / host:path 不经 pushInsteadOf：放行 host 本来就原样推，算放行；其余是绕过 gitGator
+      r="$(cd "$1" && as_user "${LIB}/git-remote-gitgator" --route "$2")" || { echo "$(msg gg.route_label.1)"; return; }
+      case "${r%%$'\t'*}" in pass) echo "$(msg gg.route_label.3 "${r#*$'\t'}")" ;; gateway) echo "$(msg gg.route_label.6)" ;; *) echo "$(msg gg.route_label.7)" ;; esac
+      ;;
   esac
 }
 # 每个本地仓每个 remote 的推送目的地 → 一行「<仓>\t<remote>\t<地址（已去 userinfo）>\t<分流>」；枚举、列 remote、读地址出错 → 一行「!\t<原因>」
@@ -316,7 +326,7 @@ stage_files() { # stage_files <rev|WORKTREE> <目录>：程序取本仓该版本
   else
     (set -o pipefail; "${GIT}" -C "${SRC}" archive "${c}:libexec" | tar -x -C "${d}") || die "$(msg gg.stage_files.2 "${c}")"
   fi
-  [[ -f ${d}/gitgator-serve && -f ${d}/hooks/pre-receive && -f ${d}/push-scan.pl && -f ${d}/git-remote-gitgator && -f ${d}/git-credential-gitgator &&
+  [[ -f ${d}/gitgator-serve && -f ${d}/hooks/pre-receive && -f ${d}/push-scan.pl && -f ${d}/gitgator-log.pl && -f ${d}/git-remote-gitgator && -f ${d}/git-credential-gitgator &&
     -f ${d}/i18n.sh && -f ${d}/i18n.pl && -f ${d}/i18n/zh && -f ${d}/i18n/en ]] ||
     die "$(msg gg.stage_files.3 "${c}")"
   mkdir -p "${d}/policy"
@@ -354,11 +364,15 @@ GG_UPSTREAM_BASE=${BASE}
 GG_CHAIN_CHECK=${CHAIN}
 GG_SUDO=$([[ -n ${T} ]] && echo 0 || echo 1)
 GG_SECURITY=${SECURITY}
+GG_LOG=${LOG_DIR}/push.jsonl
 EOF
   chmod 755 "${LIB}" "${LIB}/hooks" "${LIB}/policy" "${LIB}/i18n" "${LIB}/gitgator-serve" "${LIB}/gitgator-chain" "${LIB}/gitgator-check" "${LIB}/hooks/pre-receive" \
     "${LIB}/git-remote-gitgator" "${LIB}/git-credential-gitgator"
-  chmod 644 "${LIB}/conf" "${LIB}/push-scan.pl" "${LIB}/i18n.sh" "${LIB}/i18n.pl" "${LIB}"/i18n/* "${LIB}"/policy/*
+  chmod 644 "${LIB}/conf" "${LIB}/push-scan.pl" "${LIB}/gitgator-log.pl" "${LIB}/i18n.sh" "${LIB}/i18n.pl" "${LIB}"/i18n/* "${LIB}"/policy/*
   [[ -n ${T} ]] || chown -R root:wheel "${LIB}" "${STATE}"
+  # 推送日志目录：gitgator 写（pre-receive），你能读不能改
+  mkdir -p "${LOG_DIR}" && chmod 755 "${LOG_DIR}" || die "$(msg gg.activate_from.4 "${LOG_DIR}")"
+  [[ -n ${T} ]] || chown gitgator:staff "${LOG_DIR}" || die "$(msg gg.activate_from.4 "${LOG_DIR}")"
   say "$(msg gg.activate_from.3 "${want}")"
 }
 
@@ -492,7 +506,7 @@ stage4() { # 第 4 步 建网关：系统用户、libexec（核清单哈希）�
   run "$(msg gg.stage4.10 "${GG_HOME}")" gg_cred_helper || die "$(msg gg.stage4.11)"
   if [[ ${CHAIN} == 1 ]]; then run "$(msg gg.stage4.12)" /bin/bash "${LIB}/gitgator-chain" "${LIB}" >&2 || die "$(msg gg.stage4.13)"; fi
   mark 4
-  ((DRY)) || say "$(msg gg.stage4.14)"
+  ((DRY || IN_INIT)) || say "$(msg gg.stage4.14)" # init 自己接着跑下一步，不打「下一步」
 }
 install_libexec() {
   local stg h
@@ -529,7 +543,7 @@ stage5() { # 第 5 步 网关写令牌：签发、核属主与 scope；每个 ow
   done
   run "$(msg gg.stage5.5 "${first}")" gate_cases "${first}"
   mark 5
-  ((DRY)) || say "$(msg gg.stage5.6)"
+  ((DRY || IN_INIT)) || say "$(msg gg.stage5.6)" # init 自己接着跑下一步，不打「下一步」
 }
 issue_write_pat() { # classic：网关一枚令牌转推所有 owner，fine-grained 只能有一个 resource owner
   say "$(msg gg.issue_write_pat.1)"
@@ -577,7 +591,7 @@ stage6() { # 第 6 步 撤写留读（root 部分）：撤旧授权说明，撤�
     run "$(msg gg.stage6.8 "${c}")" canary_push "${c}" README.md "after revoke ${o}" || die "$(msg gg.stage6.9 "${c}")"
   done
   mark 6
-  ((DRY)) || say "$(msg gg.stage6.10)"
+  ((DRY || IN_INIT)) || say "$(msg gg.stage6.10)" # init 自己接着跑下一步，不打「下一步」
 }
 gh_logout() { as_user "$1" auth logout --hostname github.com < /dev/null 2> /dev/null || true; }
 revoke_wait() {
@@ -602,13 +616,22 @@ stage7() { # 第 7 步 开全局改写：链接 helper、写四条 pushInsteadOf
   run "$(msg gg.stage7.5)" list_routes
   run "$(msg gg.stage7.6 "${c}")" new_clone_gate "${c}"
   mark 7
-  ((DRY)) || printf '\n%s\n' "$(msg gg.stage7.7 "${KC_SERVICE}")" >&2
+  ((DRY)) || printf '\n%s\n%s\n' "$(msg gg.stage7.7 "${KC_SERVICE}")" "$(msg gg.log_where "${LOG_DIR}/push.jsonl" "${ROUTE_LOG_DIR}/route.jsonl")" >&2
 }
-list_routes() {
-  local d line
-  repo_routes | while IFS=$'\t' read -r d r _ line; do
-    if [[ ${d} == '!' ]]; then msg gg.list_routes.1 "${r}" >&2; else printf '  %s  %s\n' "${d}" "${line}" >&2; fi
-  done
+list_routes() { # 只报各类仓数，逐条列出的只有出错和未改写的（拒推的第 7 步前已列）
+  local d r u line n_gw=0 n_pass=0 n_local=0 n_refuse=0 bad=''
+  while IFS=$'\t' read -r d r u line; do
+    if [[ ${d} == '!' ]]; then bad+="$(msg gg.list_routes.1 "${r}")"$'\n'; continue; fi
+    case "${line}" in
+      "$(msg_lead gg.route_label.2)"*) n_gw=$((n_gw + 1)) ;;
+      "$(msg_lead gg.route_label.3)"*) n_pass=$((n_pass + 1)) ;;
+      "$(msg_lead gg.route_label.4)"*) n_refuse=$((n_refuse + 1)) ;;
+      "$(msg gg.route_label.5)") n_local=$((n_local + 1)) ;;
+      *) bad+="$(printf '  %s（%s）  %s' "${d}" "${r}" "${line}")"$'\n' ;;
+    esac
+  done < <(repo_routes)
+  say "$(msg gg.list_routes.2 "${n_gw}" "${n_pass}" "${n_refuse}" "${n_local}")"
+  [[ -z ${bad} ]] || printf '%s' "${bad}" >&2
 }
 new_clone_gate() { # new_clone_gate <owner/repo>：什么都不做直接 push，干净提交必须成功、假密钥必须被网关拒
   local c="$1" d out
@@ -884,9 +907,10 @@ confirm_stage() {
   yn="$(ask "$(msg gg.confirm_stage.8)" Y)" || die "$(msg gg.no_input)"
   [[ ${yn} != [nN] ]]
 }
-# refused_repos：第 7 步开改写后会被拒推的本地仓，每行「<仓>（<推送地址>）：<原因>」；判据直接问已装的 helper（与真推同一判据）
-refused_repos() {
-  local d r u x n=0
+# refused_repos：第 7 步开改写后会被拒推的本地仓，按拒因归组（终端折行会让长行看着像重复）；判据直接问已装的 helper（与真推同一判据）
+refused_repos() { # 按拒因归组：每个拒因一行，报仓数和前 3 个仓名
+  local d r u x n=0 hits='' t k
+  local tails=("$(msg remote.route.4 '')" "$(msg remote.route.10 '')") # 「<owner / host> 不在…」：同一拒因不同对象并成一组，对象并进仓名
   if [[ ! -x ${LIB}/git-remote-gitgator ]]; then say "$(msg gg.refused_repos.1)"; return 0; fi
   while IFS= read -r d; do
     [[ ${d} != '!'$'\t'* ]] || { say "$(msg gg.push_targets.1 "${d#*$'\t'}")"; continue; }
@@ -895,23 +919,30 @@ refused_repos() {
         u="${u#gitgator::}"
         [[ -z ${u} ]] || is_local_url "${u}" && continue
         x="$(cd "${d}" && as_user "${LIB}/git-remote-gitgator" --route "${u}")" || x="refuse"$'\t'"$(msg gg.route_label.1)"
-        [[ ${x%%$'\t'*} == refuse ]] && n=$((n + 1)) && say "$(msg gg.refused_repos.2 "${d}" "$(redact_url "${u}")" "${x#*$'\t'}")"
+        [[ ${x%%$'\t'*} == refuse ]] || continue
+        n=$((n + 1)) k="${x#*$'\t'}" r="${d##*/}"
+        for t in "${tails[@]}"; do [[ ${k} == *"${t}" ]] && { r="${k%"${t}"}/${r}" k="$(trim "${t}")"; break; }; done
+        hits+="${k}"$'\t'"${r}"$'\n'
       done < <(ugit -C "${d}" remote get-url --push --all "${r}" 2> /dev/null)
     done
   done < <(local_repos)
-  ((n)) || say "$(msg gg.init_pass_hosts.3)"
+  ((n)) || { say "$(msg gg.init_pass_hosts.3)"; return 0; }
+  while IFS= read -r x; do
+    r="$(awk -F'\t' -v w="${x}" '$1 == w { print $2 }' <<< "${hits}" | sort -u)"
+    say "$(msg gg.refused_repos.2 "${x}" "$(grep -c . <<< "${r}")" "$(head -3 <<< "${r}" | paste -sd, - | sed 's/,/, /g')")"
+  done < <(cut -f1 <<< "${hits%$'\n'}" | sort -u)
 }
 cmd_init() {
   local again
   init_config # 第 1–3 步：语言、config、关键字表、放行 host
   again="$(msg gg.cmd_init.1)" # 第 1 步选了语言之后再取文案
   # 第一次 sudo -k 当场要密码；后面几次沿用这个终端的 sudo 授权（macOS 默认按终端记，agent 的 shell 用不上），结束时 sudo -k 作废
-  stage_done 4 || { confirm_stage 4 && as_root -k install 4; } || die "$(msg gg.cmd_init.2 "${again}")"
-  stage_done 5 || as_root install 5 || die "$(msg gg.cmd_init.3 "${again}")"
+  stage_done 4 || { confirm_stage 4 && as_root -k install 4 --in-init; } || die "$(msg gg.cmd_init.2 "${again}")"
+  stage_done 5 || as_root install 5 --in-init || die "$(msg gg.cmd_init.3 "${again}")"
   if ! stage_done 6; then # 第 6 步：正控 → 只读令牌与发放门 → 撤旧授权（root）；负验收在第 7 步前
     probe_ok allow || self probe allow || die "$(msg gg.cmd_init.4 "${again}")"
     self read-token || die "$(msg gg.cmd_init.5 "${again}")"
-    as_root install 6 || die "$(msg gg.cmd_init.6 "${again}")"
+    as_root install 6 --in-init || die "$(msg gg.cmd_init.6 "${again}")"
   fi
   if ! stage_done 7; then
     until probe_ok deny || self probe deny; do
@@ -925,6 +956,7 @@ cmd_init() {
   say "$(msg gg.cmd_init.11)"
 }
 cmd_install() {
+  [[ ${2:-} == --in-init ]] && IN_INIT=1
   case "${1:-}" in
     --init) cmd_init ;;
     4) stage4 ;; 5) stage5 ;; 6) stage6 ;; 7) stage7 ;;
@@ -952,39 +984,89 @@ cmd_activate() {
   rm -rf "${STAGE}.${h}"
 }
 
-# ---- check（只读自检；网关那半经 gitgator-serve check 以 gitgator 身份跑；只输出布尔、计数、仓路径，不输出凭据）----
-cmd_check() {
-  local fail=0 o out n=0 d r u label tf
+# ---- doctor（自检；网关那半经 gitgator-serve check 以 gitgator 身份跑；只输出布尔、计数、仓路径，不输出凭据）----
+cmd_doctor() { # doctor [--fix]：先全量检测；--fix 对能自动修的项逐项确认后修，修完重测一遍
+  local fail=0 o out n=0 d r u label tf fixes='' k yn q
+  [[ ${1:-} == '' || ${1:-} == --fix ]] || die "$(msg gg.cmd_doctor.14 "$1")"
+  fix_add() { [[ " ${fixes} " == *" $1 "* ]] || fixes+=" $1"; } # 去重；执行顺序在下面固定
   (cd / && "${SUDO}" -n -u gitgator "${LIB}/gitgator-serve" check) || fail=1
-  [[ -z $(ls "${STATE}"/repos/ 2> /dev/null) ]] || { echo "$(msg gg.cmd_check.1)"; fail=1; }
+  [[ -z $(ls "${STATE}"/repos/ 2> /dev/null) ]] || { echo "$(msg gg.cmd_doctor.1)"; fail=1; }
   if stage_done 7; then
-    route_ok || { echo "$(msg gg.cmd_check.2 "${PUSH_FROM}")"; fail=1; }
-    helper_ours || { echo "$(msg gg.cmd_check.3 "${HELPER_LINK}" "${LIB}")"; fail=1; }
+    route_ok || { echo "$(msg gg.cmd_doctor.2 "${PUSH_FROM}")"; fail=1; fix_add install7; }
+    helper_ours || { echo "$(msg gg.cmd_doctor.3 "${HELPER_LINK}" "${LIB}")"; fail=1; fix_add install7; }
   fi
   if stage_done 6; then
-    read_route_ok || { echo "$(msg gg.cmd_check.4)"; fail=1; }
-    tf="$(mktemp)" || die "$(msg gg.cmd_check.5)"
+    read_route_ok || { echo "$(msg gg.cmd_doctor.4)"; fail=1; fix_add read-token; }
+    tf="$(mktemp)" || die "$(msg gg.cmd_doctor.5)"
     for o in ${OWNERS}; do # 不进子 shell：要读 read_gate 的出参 READ_EXP_*
-      if ! read_gate "${o}" 2> "${tf}"; then out="$(tail -1 "${tf}")"; echo "$(msg gg.cmd_check.6 "${o}" "${out#\[gitgator\] }")"; fail=1
-      elif [[ -n ${READ_EXP_DAYS} && ${READ_EXP_DAYS} -lt ${READ_RENEW_DAYS} ]]; then echo "$(msg gg.cmd_check.7 "${o}" "${READ_EXP_DATE}")"; fi
+      if ! read_gate "${o}" 2> "${tf}"; then out="$(tail -1 "${tf}")"; echo "$(msg gg.cmd_doctor.6 "${o}" "${out#\[gitgator\] }")"; fail=1
+        if [[ ${READ_CODE} == 404 ]]; then fix_add install5; fi # canary 没了：先重建 canary，再重签
+        fix_add read-token
+      elif [[ -n ${READ_EXP_DAYS} && ${READ_EXP_DAYS} -lt ${READ_RENEW_DAYS} ]]; then echo "$(msg gg.cmd_doctor.7 "${o}" "${READ_EXP_DATE}")"; fix_add read-token; fi
     done
     rm -f "${tf}"
     if [[ -z ${T} ]]; then # 本机直写：同 probe deny（要真 GitHub）
-      out="$("$0" probe deny 2>&1)" || { echo "$(msg gg.cmd_check.8)"; grep -F -e "$(msg_lead gg.judge.4)" -e "$(msg_lead gg.cmd_probe.5)" -e "$(msg_lead gg.cmd_probe.7)" <<< "${out}" | sed 's/^/  /'; fail=1; }
+      out="$("$0" probe deny 2>&1)" || { echo "$(msg gg.cmd_doctor.8)"; grep -F -e "$(msg_lead gg.judge.4)" -e "$(msg_lead gg.cmd_probe.5)" -e "$(msg_lead gg.cmd_probe.7)" <<< "${out}" | sed 's/^/  /'; fail=1; }
     fi
   fi
   # 推送目的地没被改写到 gitgator:: 的（显式 pushurl、host:path），本地路径除外
   if stage_done 7; then
     while IFS=$'\t' read -r d r u label; do
-      [[ ${d} != '!' ]] || { echo "$(msg gg.cmd_check.9 "${r}")"; fail=1; continue; }
+      [[ ${d} != '!' ]] || { echo "$(msg gg.cmd_doctor.9 "${r}")"; fail=1; continue; }
       n=$((n + 1))
-      [[ ${u} == gitgator::* ]] || is_local_url "${u}" || { echo "$(msg gg.cmd_check.10 "${d}" "${r}" "${u}" "${label}")"; fail=1; }
+      [[ ${u} == gitgator::* || ${label} == "$(msg gg.route_label.5)" || ${label} == "$(msg_lead gg.route_label.3)"* ]] ||
+        { echo "$(msg gg.cmd_doctor.10 "${d}" "${r}" "${u}" "${label}")"; fail=1; }
     done < <(repo_routes)
-    [[ -d ${SCAN_ROOT} ]] || { echo "$(msg gg.cmd_check.11 "${SCAN_ROOT}")"; fail=1; }
-    echo "$(msg gg.cmd_check.12 "${n}")"
+    [[ -d ${SCAN_ROOT} ]] || { echo "$(msg gg.cmd_doctor.11 "${SCAN_ROOT}")"; fail=1; }
+    # 分流日志 7 天内有经网关的推送，网关日志却一条没有：推送没到网关，或网关没写成日志
+    if [[ -n $(log_lines "${ROUTE_LOG_DIR}/route.jsonl" 7 | grep '"route":"gateway"') && -z $(log_lines "${LOG_DIR}/push.jsonl" 7) ]]; then
+      echo "$(msg gg.cmd_doctor.22 "${LOG_DIR}/push.jsonl")"; fail=1
+    fi
+    echo "$(msg gg.cmd_doctor.12 "${n}")"
   fi
-  ((fail == 0)) && echo "$(msg gg.cmd_check.13)"
-  return "${fail}"
+  ((fail == 0)) && { echo "$(msg gg.cmd_doctor.13)"; return 0; }
+  if [[ ${1:-} != --fix ]]; then
+    [[ -z ${fixes} ]] || echo "$(msg gg.cmd_doctor.15)"
+    return 1
+  fi
+  [[ -n ${fixes} ]] || { echo "$(msg gg.cmd_doctor.16)"; return 1; }
+  for k in install7 install5 read-token; do # 顺序：改写与 helper → canary → 只读令牌（重签要 canary 在）
+    [[ " ${fixes} " == *" ${k} "* ]] || continue
+    case "${k}" in
+      install7) q="$(msg gg.cmd_doctor.19)" ;;
+      install5) q="$(msg gg.cmd_doctor.20)" ;;
+      read-token) q="$(msg gg.cmd_doctor.21)" ;;
+    esac
+    yn="$(ask "${q}" Y)" || die "$(msg gg.no_input)"
+    [[ ${yn} != [nN] ]] || continue
+    case "${k}" in
+      install7) as_root -k install 7 || echo "$(msg gg.cmd_doctor.17 "${k}")" ;;
+      install5) as_root -k install 5 || echo "$(msg gg.cmd_doctor.17 "${k}")" ;;
+      read-token) (cmd_read_token) || echo "$(msg gg.cmd_doctor.17 "${k}")" ;;
+    esac
+  done
+  echo "$(msg gg.cmd_doctor.18)"
+  "$0" doctor
+}
+
+# ---- log：推送日志（网关写的与 helper 写的，合并按时间倒序）----
+log_lines() { # log_lines <文件> [天数]：文件与轮转出的 .1 里的行；给天数只要这些天内的（ts 是本地时间 ISO 串，按字典序比）
+  local f="$1" since=''
+  [[ -n ${2:-} ]] && since="$(date -v-"$2"d '+%Y-%m-%dT%H:%M:%S')"
+  cat "${f}.1" "${f}" 2> /dev/null | awk -v s="${since}" 's == "" || substr($0, 8, 19) >= s'
+}
+cmd_log() { # log [条数]
+  local n="${1:-20}"
+  [[ ${n} =~ ^[0-9]+$ ]] || die "$(msg gg.cmd_log.1 "${n}")"
+  echo "$(msg gg.log_where "${LOG_DIR}/push.jsonl" "${ROUTE_LOG_DIR}/route.jsonl")"
+  { log_lines "${LOG_DIR}/push.jsonl"; log_lines "${ROUTE_LOG_DIR}/route.jsonl"; } | LC_ALL=C sort -r | head -n "${n}" |
+    /usr/bin/perl -MJSON::PP -ne 'my $r = eval { JSON::PP->new->decode($_) } or next;
+      my @h = @{ $r->{hit} // [] };
+      printf "%s  %-7s %-5s %s%s%s%s%s\n", $r->{ts}, $r->{route} // "", $r->{verdict} // "",
+        ($r->{host} && $r->{host} ne "github.com" ? "$r->{host}/" : ""), $r->{repo} // "",
+        (defined $r->{stage} && $r->{stage} ne "done" ? "  stage=$r->{stage}" : ""),
+        ($r->{forward} ? "  forward=$r->{forward}" : "") . (defined $r->{commits} ? "  commits=$r->{commits}" : ""),
+        (@h ? "  hits=" . scalar(@h) . " (" . join("; ", @h[0 .. ($#h > 2 ? 2 : $#h)]) . ")" : "") . ($r->{reason} ? "  $r->{reason}" : "")'
 }
 
 # ---- visibility（经网关只读入口，以 gitgator 身份、带网关令牌；判断逻辑只在扫描器里）----
@@ -1314,6 +1396,22 @@ un_files() { # helper 链接、libexec、状态目录
     else while IFS= read -r f; do [[ -z ${f} ]] || un_note kept "${f}" "$(msg gg.un_files.5)"; done <<< "${UN_SNAP_KEEP}"; fi
   fi
 }
+un_logs() { # 推送日志两份：网关的（属主 gitgator 的目录）与 helper 的（你的账号）；连轮转出的 .1 一起删，不看 --purge
+  if [[ ! -e ${LOG_DIR} ]]; then skip "${LOG_DIR}" "$(msg gg.un_keychain.3)"
+  elif [[ -d ${LOG_DIR} && ! -L ${LOG_DIR} ]] && [[ -z $(find "${LOG_DIR}" -mindepth 1 ! -name 'push.jsonl*' 2> /dev/null) ]]; then act "${LOG_DIR}" rm -rf "${LOG_DIR}"
+  else skip "${LOG_DIR}" "$(msg gg.un_logs.1)"; fi
+  if [[ ! -e ${ROUTE_LOG_DIR} ]]; then skip "${ROUTE_LOG_DIR}" "$(msg gg.un_keychain.3)"
+  elif [[ -d ${ROUTE_LOG_DIR} && ! -L ${ROUTE_LOG_DIR} ]] && [[ -z $(find "${ROUTE_LOG_DIR}" -mindepth 1 ! -name 'route.jsonl*' 2> /dev/null) ]]; then
+    act "${ROUTE_LOG_DIR}" as_user /bin/rm -rf "${ROUTE_LOG_DIR}"
+  else skip "${ROUTE_LOG_DIR}" "$(msg gg.un_logs.1)"; fi
+}
+un_canary_links() { # canary 仓留在 GitHub：gitGator 的写令牌没有 delete_repo，不删仓；打印删除入口，你到网页删
+  local c
+  c="$(as_user /bin/cat "${CONF_DIR}/config" 2> /dev/null | sed -nE 's/^[[:space:]]*canary[[:space:]]*=[[:space:]]*//p' | tail -1)"
+  [[ -n ${c} ]] || return 0
+  echo "$(msg gg.un_canary_links.1)"
+  for c in ${c}; do echo "  https://github.com/${c}/settings"; done
+}
 un_user() { # macOS 用户 gitgator：属性与 create_user 写的一致才删（dscl 删记录，再删家目录），否则说明原因。rm -rf 不跟随链接，家目录本身是链接就不删
   if ((UN_KEEP_GG)) && [[ ${GG_USER} == ours ]]; then
     un_note kept "$(msg gg.un_user.1 "${GG_HOME}")" "$(msg gg.un_gg_home.4)"; return
@@ -1353,6 +1451,7 @@ cmd_uninstall() {
   un_gg_home
   un_sudoers
   un_files
+  un_logs
   skip "$(msg gg.cmd_uninstall.2)" "$(msg gg.cmd_uninstall.3)"
   un_user
   if ((purge)); then
@@ -1365,6 +1464,7 @@ cmd_uninstall() {
     [[ -n ${s} ]] && printf '  %s  %s%s\n' "$(msg "gg.status.${s}")" "${item}" "${why:+$(msg gg.cmd_uninstall.7 "${why}")}"
   done <<< "${UN_LOG}"
   echo "$(msg gg.cmd_uninstall.8)"
+  un_canary_links
   ((UN_FAIL == 0)) || { say "$(msg gg.cmd_uninstall.9)"; return 1; }
 }
 
@@ -1375,7 +1475,7 @@ cmd_uninstall() {
 #   令牌经进程替换交给 curl（-H @<(…)），不进 argv、不落盘；预演只做读的那半
 read_gate() {
   local o="$1" tok="${2:-}" c d out code head body rc=0
-  READ_EXP_STATE='' READ_EXP_DATE='' READ_EXP_DAYS='' # 出参：到期解析结果（ok|missing|bad）、到期日、剩余天数
+  READ_CODE='' READ_EXP_STATE='' READ_EXP_DATE='' READ_EXP_DAYS='' # 出参：读私有 canary 的 HTTP 状态、到期解析结果（ok|missing|bad）、到期日、剩余天数
   c="$(canary_of "${o}")" || { say "$(msg gg.stage6.7 "${o}")"; return 1; }
   if (($# < 2)); then
     tok="$(as_user "${SECURITY}" find-generic-password -s "${KC_SERVICE}" -a "${o}" -w 2> /dev/null)" && [[ -n ${tok} ]] ||
@@ -1383,7 +1483,7 @@ read_gate() {
   fi
   [[ ${tok} == github_pat_* ]] || { say "$(msg gg.read_gate.2 "${o}")"; return 1; }
   out="$(as_user "${UCURL}" -sS --max-time 20 -D - -H @<(printf 'Authorization: token %s\n' "${tok}") -w '\n%{http_code}' "${API}/repos/${c}")" || out=$'\n000'
-  code="${out##*$'\n'}" out="${out%$'\n'*}"
+  code="${out##*$'\n'}" out="${out%$'\n'*}" READ_CODE="${code}"
   head="${out%%$'\r\n\r\n'*}" body="${out#*$'\r\n\r\n'}"
   token_exp <<< "${head}"
   READ_EXP_STATE="${EXP_STATE}" READ_EXP_DATE="${EXP_DATE:-}" READ_EXP_DAYS="${EXP_DAYS:-}"
@@ -1523,10 +1623,9 @@ cmd_probe() { # 你的账号的 SSH / HTTPS / API 三条直写路径；allow = �
   done
   if [[ ${want} == deny ]]; then # 撤权后还要：只读令牌能读、写不了；网关仍写得进
     for o in ${OWNERS}; do
-      read_gate "${o}" && say "$(msg gg.cmd_probe.11 "${o}")" || { say "$(msg gg.cmd_probe.12 "${o}")"; fail=1; }
+      read_gate "${o}" || { say "$(msg gg.cmd_probe.12 "${o}")"; fail=1; }
       r="$(canary_of "${o}")"
-      probe_push "$(canary_client "${r}")" README.md "probe deny $(date +%s)" > /dev/null 2>&1 &&
-        say "$(msg gg.cmd_probe.13 "${r}")" || { say "$(msg gg.cmd_probe.14 "${r}")"; fail=1; }
+      probe_push "$(canary_client "${r}")" README.md "probe deny $(date +%s)" > /dev/null 2>&1 || { say "$(msg gg.cmd_probe.14 "${r}")"; fail=1; }
     done
   fi
   ((fail == 0)) || die "$(msg gg.cmd_probe.15 "${want}")"
@@ -1535,10 +1634,10 @@ cmd_probe() { # 你的账号的 SSH / HTTPS / API 三条直写路径；allow = �
 }
 judge() { # judge <allow|deny> <标签> <ok|no|...> <输出> <拒绝特征正则>
   if [[ $1 == allow ]]; then
-    [[ $3 == ok ]] && { say "$(msg gg.judge.1 "$2")"; return 0; }
+    [[ $3 == ok ]] && return 0 # 通过不逐条打，只在最后报「probe 通过」
     say "$(msg gg.judge.2 "$2" "$(head -c 200 <<< "$4")")"; return 1
   fi
-  [[ $3 == no ]] && grep -Eq "$5" <<< "$4" && { say "$(msg gg.judge.3 "$2")"; return 0; }
+  [[ $3 == no ]] && grep -Eq "$5" <<< "$4" && return 0
   say "$(msg gg.judge.4 "$2" "$3" "$(head -c 200 <<< "$4")")"; return 1
 }
 
@@ -1549,12 +1648,13 @@ if [[ ${CMD} == install ]]; then # --dry-run 可以写在 install 后面任何�
   for a in "$@"; do if [[ ${a} == --dry-run ]]; then DRY=1; else args+=("${a}"); fi; done
   set -- ${args[@]+"${args[@]}"}
 fi
-case "${CMD} ${1:-}" in "install --init") ;; install* | update* | rotate* | read-token* | probe* | check*) load_config ;; esac
+case "${CMD} ${1:-}" in "install --init") ;; install* | update* | rotate* | read-token* | probe* | doctor* | log*) load_config ;; esac
 case "${CMD}" in
   install) cmd_install "$@" ;;
   update) cmd_update "$@" ;;
   activate) cmd_activate "$@" ;;
-  check) cmd_check ;;
+  doctor) cmd_doctor "$@" ;;
+  log) cmd_log "$@" ;;
   visibility) cmd_visibility "$@" ;;
   rotate) cmd_rotate ;;
   uninstall) cmd_uninstall "$@" ;;

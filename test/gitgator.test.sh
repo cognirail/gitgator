@@ -274,8 +274,8 @@ step "install 7" "${cli}" install 7
 expect "四条 pushInsteadOf 写进全局 gitconfig（前缀原样补回）" test "$("${GIT}" config --file "${T}/.gitconfig" --get-regexp '^url\.gitgator::.*\.pushinsteadof$' | LC_ALL=C sort | tr '\n' ' ')" = 'url.gitgator::git@.pushinsteadof git@ url.gitgator::http://.pushinsteadof http:// url.gitgator::https://.pushinsteadof https:// url.gitgator::ssh://.pushinsteadof ssh:// '
 expect "helper 链接指向 libexec" test "$(readlink "${T}/bin/git-remote-gitgator")" = "${T}/libexec/git-remote-gitgator"
 expect "改前备份在" cmp -s "${T}/.gitconfig.gitgator-backup" "${T}/gitconfig.orig"
-expect "check ok" "${cli}" check
-expect "check 全过：最后一行是按语言出的通过文案" test "$("${cli}" check 2> /dev/null | tail -1)" = "$(M gg.cmd_check.13)"
+expect "check ok" "${cli}" doctor
+expect "check 全过：最后一行是按语言出的通过文案" test "$("${cli}" doctor 2> /dev/null | tail -1)" = "$(M gg.cmd_doctor.13)"
 
 echo "== 只读令牌：credential helper 按路径的 owner 取令牌"
 cred() { printf 'protocol=https\nhost=%s\npath=%s\n\n' "$1" "$2" | "${T}/libexec/git-credential-gitgator" "${3:-get}"; }
@@ -297,7 +297,7 @@ out="$("${T}/libexec/git-remote-gitgator" --route https://u:tok123@nothere.org/x
 grep -q tok123 <<< "${out}" && ko "helper 的说明带出了 URL 里的 userinfo：${out}" || ok "helper 打印的地址去掉 userinfo"
 kc="${T}/keychain/gitgator-gh-read/beta-org"
 echo github_pat_rw-beta-org > "${kc}"
-out="$("${cli}" check 2>&1)" && ko "能写的令牌过了 check" || { grep -qF -- "$(M gg.cmd_check.6 beta-org '')" <<< "${out}" && ok "令牌能 API 写：check 报出" || ko "check 没报写令牌：${out}"; }
+out="$("${cli}" doctor 2>&1)" && ko "能写的令牌过了 check" || { grep -qF -- "$(M gg.cmd_doctor.6 beta-org '')" <<< "${out}" && ok "令牌能 API 写：check 报出" || ko "check 没报写令牌：${out}"; }
 rm -f "${kc}"
 out="$(printf 'github_pat_ro-beta-org\n' | "${cli}" read-token 2>&1)" && ok "缺令牌的 owner：read-token 过发放门后存进 Keychain" || ko "read-token 补令牌失败：${out}"
 expect "补进的令牌在" test "$(cat "${kc}")" = github_pat_ro-beta-org
@@ -322,17 +322,17 @@ gate yes "剩 7 天的候选通过（不限有效期长短）" github_pat_ro-bet
 gate yes "剩 400 天的候选通过" github_pat_ro-beta-org-exp400
 gate yes "到期头名大写、带 -1400 偏移：换算成 UTC 后剩 330 天通过" github_pat_ro-beta-org-off330
 echo github_pat_ro-beta-org-exp20 > "${kc}"
-out="$("${cli}" check 2>&1)" && grep -Eq -- "$(R gg.cmd_check.7 beta-org '[0-9]{4}-[0-9]{2}-[0-9]{2}')" <<< "${out}" &&
+out="$("${cli}" doctor 2>&1)" && grep -Eq -- "$(R gg.cmd_doctor.7 beta-org '[0-9]{4}-[0-9]{2}-[0-9]{2}')" <<< "${out}" &&
   ok "check：剩 20 天提示续签（不算失败）" || ko "check 没提示续签：${out}"
 echo github_pat_ro-beta-org-expired > "${kc}"
-out="$("${cli}" check 2>&1)" && ko "过期令牌过了 check" || { grep -Eq -- "$(R gg.cmd_check.6 beta-org '')$(R gg.read_gate.6 beta-org '.*')" <<< "${out}" && ok "check：过期令牌 FAIL" || ko "check 过期拒因不对：${out}"; }
+out="$("${cli}" doctor 2>&1)" && ko "过期令牌过了 check" || { grep -Eq -- "$(R gg.cmd_doctor.6 beta-org '')$(R gg.read_gate.6 beta-org '.*')" <<< "${out}" && ok "check：过期令牌 FAIL" || ko "check 过期拒因不对：${out}"; }
 echo github_pat_ro-beta-org-noexp > "${kc}"
-out="$("${cli}" check 2>&1)" && ! grep -Eq -- "$(R gg.cmd_check.7 beta-org '.*')" <<< "${out}" &&
+out="$("${cli}" doctor 2>&1)" && ! grep -Eq -- "$(R gg.cmd_doctor.7 beta-org '.*')" <<< "${out}" &&
   ok "check：不限期令牌通过、不提示续签" || ko "check 不限期令牌：${out}"
 out="$("${cli}" read-token 2>&1 < /dev/null)" && grep -qF -- "$(M gg.cmd_read_token.4 beta-org)" <<< "${out}" &&
   ok "read-token：不限期令牌不重签" || ko "read-token 想重签不限期令牌：${out}"
 echo github_pat_ro-beta-org-badexp > "${kc}"
-out="$("${cli}" check 2>&1)" && ko "到期头认不出的令牌过了 check" || { grep -Eq -- "$(R gg.cmd_check.6 beta-org '')$(R gg.read_gate.5 '.*')" <<< "${out}" && ok "check：到期头认不出 FAIL" || ko "check 格式错拒因不对：${out}"; }
+out="$("${cli}" doctor 2>&1)" && ko "到期头认不出的令牌过了 check" || { grep -Eq -- "$(R gg.cmd_doctor.6 beta-org '')$(R gg.read_gate.5 '.*')" <<< "${out}" && ok "check：到期头认不出 FAIL" || ko "check 格式错拒因不对：${out}"; }
 echo github_pat_ro-beta-org > "${kc}"
 
 echo "== 没接入过的新仓：照常 push 就经网关"
@@ -537,6 +537,27 @@ commit "${p}" key.txt "AKIA$(printf 'Q%.0s' {1..16})"
 out="$(send "${p}" HEAD:refs/heads/main 2>&1)" && ko "私有仓密钥被放行" || { grep -q 'secret:aws' <<< "${out}" && ok "私有仓密钥被拒" || ko "密钥拒因不对：${out}"; }
 "${GIT}" -C "${p}" reset --quiet --hard HEAD~1
 
+echo "== 推送日志：网关与 helper 各记一行，脱敏"
+gl="${T}/log/push.jsonl" rl="${T}/.local/state/gitgator/route.jsonl"
+line() { grep -F -- "$1" "$2" | grep -F -- "$3" | grep -F -- "$4" | grep -qF -- "$5"; } # line <a> <文件> <b> <c> <d>：同一行四个子串都在
+expect "网关日志：干净提交放行、转推成功、记提交数" line '"repo":"alice/pub-repo"' "${gl}" '"verdict":"allow"' '"forward":"ok"' '"commits":"1"'
+expect "网关日志：公开仓关键字被拒，停在 scan，命中只记 keyword 类别与位置" line '"repo":"alice/pub-repo"' "${gl}" '"stage":"scan"' '"verdict":"deny"' '"keyword kw.txt'
+expect "网关日志：错误身份停在 identity" line '"repo":"alice/pub-repo"' "${gl}" '"stage":"identity"' '"verdict":"deny"' '"ref":["refs/heads/main"]'
+expect "网关日志：私有仓密钥记规则名与可见性" line '"repo":"beta-org/priv-repo"' "${gl}" '"secret:aws key.txt' '"vis":"private"' '"verdict":"deny"'
+! grep -qE "${kw}|AKIA|@example\.com|token" "${gl}" "${rl}" && ok "日志不含关键词、密钥原文、邮箱、令牌" || ko "日志含敏感内容：$(grep -E "${kw}|AKIA|@example\.com|token" "${gl}" "${rl}")"
+expect "分流日志：经网关" line '"route":"gateway"' "${rl}" '"repo":"alice/pub-repo"' '"host":"github.com"' '"ts":"'
+expect "分流日志：放行（host 与仓路径）" line '"route":"pass"' "${rl}" '"host":"git.example.com"' '"repo":"team/s"' '"ts":"'
+expect "分流日志：拒推带拒因" line '"route":"refuse"' "${rl}" '"host":"gitlab.com"' '"reason":' '"repo":"team/x"'
+out="$("${cli}" log 3 2>&1)" && test "$(grep -c '^20[0-9][0-9]-' <<< "${out}")" = 3 && grep -qF -- "$(M gg.log_where "${gl}" "${rl}")" <<< "${out}" &&
+  ok "log 3：先报两份日志位置，再打最近 3 条" || ko "log 输出不对：${out}"
+out="$("${cli}" log x 2>&1)" && ko "log 收了非数字" || { grep -qF -- "$(M gg.cmd_log.1 x)" <<< "${out}" && ok "log 条数不是数字：拒" || ko "log 拒因不对：${out}"; }
+cp "${gl}" "${T}/push.jsonl.keep" && : > "${gl}"
+out="$("${cli}" doctor 2>&1)" && ko "有经网关的分流却没有网关日志，doctor 仍通过" || { grep -qF -- "$(M gg.cmd_doctor.22 "${gl}")" <<< "${out}" && ok "doctor：7 天内分流到网关但网关日志为空 → FAIL" || ko "doctor 日志检查不对：${out}"; }
+cp "${T}/push.jsonl.keep" "${gl}" && rm -f "${T}/push.jsonl.keep"
+d="$(mktemp -d)" && head -c 5300000 /dev/zero | tr '\0' x > "${d}/big.jsonl" && /usr/bin/perl "${T}/libexec/gitgator-log.pl" "${d}/big.jsonl" route=pass &&
+  test -s "${d}/big.jsonl.1" && test "$(wc -l < "${d}/big.jsonl")" -eq 1 && ok "日志过 5 MB：先轮转成 .1，再写新文件" || ko "日志轮转不对：$(ls -l "${d}")"
+rm -rf "${d}"
+
 echo "== visibility：经网关（带网关令牌）查，与推送时同一个判断"
 out="$("${cli}" visibility beta-org/priv-repo 2>&1)"
 expect "visibility 私有" grep -qxF -- "$(M gg.cmd_visibility.3 beta-org/priv-repo)" <<< "${out}"
@@ -601,45 +622,49 @@ commit "${m}" a.txt hi
 out="$(send "${m}" HEAD:refs/heads/main 2>&1)" && ko "混合仓推 GitHub 被放行" || { grep -q 'refuse_remote_hosts' <<< "${out}" && ok "有 refuse_remote_hosts 主机 remote 的仓拒推 GitHub（不分大小写）" || ko "混合仓拒因不对：${out}"; }
 "${GIT}" -C "${m}" remote remove work
 "${GIT}" -C "${m}" config remote.origin.pushurl https://x-access-token:tok123@github.com/alice/mixed.git
-out="$("${cli}" check 2>&1)" && ko "显式 pushurl 没被 check 报出" || { grep -qF -- "$(M gg.cmd_check.10 "${m}" origin https://github.com/alice/mixed.git '')" <<< "${out}" && ok "显式 pushurl 绕开改写：check 报出" || ko "check 输出不对：${out}"; }
+out="$("${cli}" doctor 2>&1)" && ko "显式 pushurl 没被 check 报出" || { grep -qF -- "$(M gg.cmd_doctor.10 "${m}" origin https://github.com/alice/mixed.git '')" <<< "${out}" && ok "显式 pushurl 绕开改写：check 报出" || ko "check 输出不对：${out}"; }
 grep -q 'tok123' <<< "${out}" && ko "check 打印了 remote URL 里的 userinfo：${out}" || ok "check 打印 remote URL 前去掉 userinfo"
+"${GIT}" -C "${m}" config remote.origin.pushurl git@code.example.com:team/mixed.git # pass_hosts 不受 pushInsteadOf 改写，本来就该原样推
+out="$("${cli}" doctor 2>&1)" && ok "显式 pushurl 指向 pass_hosts：check 不报 FAIL" || ko "pass_hosts 的显式 pushurl 被误报：${out}"
+"${GIT}" -C "${m}" config remote.origin.pushurl git@other.invalid:team/mixed.git # 既不是 github.com 也不在 pass_hosts：helper 会拒推
+out="$("${cli}" doctor 2>&1)" && ko "指向拒推主机的显式 pushurl 过了 check" || { grep -qF -- "$(M gg.route_label.7)" <<< "${out}" && ok "显式 pushurl 指向拒推主机：check 报 FAIL 并标拒推" || ko "拒推主机标签不对：${out}"; }
 "${GIT}" -C "${m}" config --unset remote.origin.pushurl
-expect "去掉 pushurl 后 check ok" "${cli}" check
+expect "去掉 pushurl 后 check ok" "${cli}" doctor
 bc="${T}/work/broken-config" && "${GIT}" init --quiet "${bc}" && printf '[remote "origin"\n' >> "${bc}/.git/config" # 配置坏了：列 remote 出错
-out="$("${cli}" check 2>&1)" && ko "本地仓读出错仍 check ok" || { grep -qF -- "$(M gg.cmd_check.9 "$(M gg.repo_routes.1 "${bc}" '')")" <<< "${out}" && ok "check：列 remote / 读推送地址出错报 FAIL" || ko "枚举出错拒因不对：${out}"; }
+out="$("${cli}" doctor 2>&1)" && ko "本地仓读出错仍 check ok" || { grep -qF -- "$(M gg.cmd_doctor.9 "$(M gg.repo_routes.1 "${bc}" '')")" <<< "${out}" && ok "check：列 remote / 读推送地址出错报 FAIL" || ko "枚举出错拒因不对：${out}"; }
 rm -rf "${bc}"
 mv "${T}/home/.gh-auth-header" "${T}/home/.gh-auth-header.away"
-out="$("${cli}" check 2>&1)" && ko "缺写 PAT 认证头仍 check ok" || { grep -Eq -- "FAIL $(R check.main.4 '.*')" <<< "${out}" && ok "check：缺写 PAT 认证头报 FAIL" || ko "缺认证头拒因不对：${out}"; }
+out="$("${cli}" doctor 2>&1)" && ko "缺写 PAT 认证头仍 check ok" || { grep -Eq -- "FAIL $(R check.main.4 '.*')" <<< "${out}" && ok "check：缺写 PAT 认证头报 FAIL" || ko "缺认证头拒因不对：${out}"; }
 mv "${T}/home/.gh-auth-header.away" "${T}/home/.gh-auth-header"
 
 echo "== config 严格解析"
 cfg() { cat > "${T}/config/config" && printf 'lang = %s\n' "${GG_LANG}" >> "${T}/config/config"; } # 写一份测试 config，带当前语言
 cp "${T}/config/config" "${T}/config/config.bak"
 printf 'identity = x <a@b>; touch %s/pwned\n' "${T}" >> "${T}/config/config"
-out="$("${cli}" check 2>&1)" && ko "注入式 identity 被接受" || { grep -Eq -- "$(R gg.load_config.4 identity '.*')" <<< "${out}" && ok "identity 取值按白名单校验" || ko "identity 拒因不对：${out}"; }
+out="$("${cli}" doctor 2>&1)" && ko "注入式 identity 被接受" || { grep -Eq -- "$(R gg.load_config.4 identity '.*')" <<< "${out}" && ok "identity 取值按白名单校验" || ko "identity 拒因不对：${out}"; }
 printf 'owners = alice\n$(touch %s/pwned) = 1\n' "${T}" | cfg
-out="$("${cli}" check 2>&1)" && ko "非法行被接受" || { grep -Eq -- "$(L gg.load_config.2)" <<< "${out}" && ok "非 key = value 行直接拒" || ko "非法行拒因不对：${out}"; }
+out="$("${cli}" doctor 2>&1)" && ko "非法行被接受" || { grep -Eq -- "$(L gg.load_config.2)" <<< "${out}" && ok "非 key = value 行直接拒" || ko "非法行拒因不对：${out}"; }
 expect "config 内容从不被执行" test ! -e "${T}/pwned"
 printf 'owners = alice\nlogin = alice\nidentity = a | b <a@b.c>\n' | cfg
-out="$("${cli}" check 2>&1)" && ko "含 | 的 identity 被接受" || { grep -Eq -- "$(R gg.load_config.4 identity '.*')" <<< "${out}" && ok "identity 拒绝服务端分隔符 |" || ko "| 拒因不对：${out}"; }
+out="$("${cli}" doctor 2>&1)" && ko "含 | 的 identity 被接受" || { grep -Eq -- "$(R gg.load_config.4 identity '.*')" <<< "${out}" && ok "identity 拒绝服务端分隔符 |" || ko "| 拒因不对：${out}"; }
 printf 'owners = alice\nlogin = alice\nidentity = %s\nscan_root = ~other\n' "${ME}" | cfg
-out="$("${cli}" check 2>&1)" && ko "~other 被接受" || { grep -Eq -- "$(R gg.load_config.4 scan_root '.*')" <<< "${out}" && ok "scan_root 只认 ~、~/… 或绝对路径" || ko "~other 拒因不对：${out}"; }
+out="$("${cli}" doctor 2>&1)" && ko "~other 被接受" || { grep -Eq -- "$(R gg.load_config.4 scan_root '.*')" <<< "${out}" && ok "scan_root 只认 ~、~/… 或绝对路径" || ko "~other 拒因不对：${out}"; }
 for p in '*.com' 'GITHUB.COM'; do
   printf 'owners = alice\nlogin = alice\nidentity = %s\npass_hosts = gitlab.com %s\n' "${ME}" "${p}" | cfg
-  out="$("${cli}" check 2>&1)" && ko "pass_hosts ${p} 能匹配 github.com 却被接受" || { grep -Eq -- "$(R gg.load_config.7 '.*')" <<< "${out}" && ok "pass_hosts ${p} 匹配 github.com：拒" || ko "${p} 拒因不对：${out}"; }
+  out="$("${cli}" doctor 2>&1)" && ko "pass_hosts ${p} 能匹配 github.com 却被接受" || { grep -Eq -- "$(R gg.load_config.7 '.*')" <<< "${out}" && ok "pass_hosts ${p} 匹配 github.com：拒" || ko "${p} 拒因不对：${out}"; }
 done
 for p in gitlab.com/x 'git?ub.com' 'a.*.com'; do
   printf 'owners = alice\nlogin = alice\nidentity = %s\npass_hosts = %s\n' "${ME}" "${p}" | cfg
-  out="$("${cli}" check 2>&1)" && ko "pass_hosts ${p} 被接受" || { grep -Eq -- "$(R gg.load_config.4 pass_hosts '.*')" <<< "${out}" && ok "pass_hosts ${p}：只认主机名或 *. 前缀" || ko "pass_hosts 拒因不对：${out}"; }
+  out="$("${cli}" doctor 2>&1)" && ko "pass_hosts ${p} 被接受" || { grep -Eq -- "$(R gg.load_config.4 pass_hosts '.*')" <<< "${out}" && ok "pass_hosts ${p}：只认主机名或 *. 前缀" || ko "pass_hosts 拒因不对：${out}"; }
 done
 printf 'owners = alice\nlogin = alice\nidentity = %s\npass_hosts =\n' "${ME}" | cfg
-out="$("${cli}" check 2>&1)"; grep -Eq -- "$(R gg.load_config.4 '.*' '.*')|$(L gg.load_config.2)" <<< "${out}" && ko "pass_hosts 空值被拒：${out}" || ok "pass_hosts 空值 = 不放行任何 host"
+out="$("${cli}" doctor 2>&1)"; grep -Eq -- "$(R gg.load_config.4 '.*' '.*')|$(L gg.load_config.2)" <<< "${out}" && ko "pass_hosts 空值被拒：${out}" || ok "pass_hosts 空值 = 不放行任何 host"
 printf 'owners = alice\nlogin =\nidentity = %s\n' "${ME}" | cfg
-out="$("${cli}" check 2>&1)" && ko "login 空值被接受" || { grep -Eq -- "$(R gg.load_config.4 login '.*')" <<< "${out}" && ok "其他键空值仍拒" || ko "login 空值拒因不对：${out}"; }
+out="$("${cli}" doctor 2>&1)" && ko "login 空值被接受" || { grep -Eq -- "$(R gg.load_config.4 login '.*')" <<< "${out}" && ok "其他键空值仍拒" || ko "login 空值拒因不对：${out}"; }
 printf 'owners = alice\nlogin = alice\nidentity = %s\ncanary = mallory/c\n' "${ME}" | cfg
-out="$("${cli}" check 2>&1)" && ko "owners 外的 canary 被接受" || { grep -Eq -- "$(R gg.load_config.8 '.*')" <<< "${out}" && ok "canary 只认 owners 里的" || ko "canary 拒因不对：${out}"; }
+out="$("${cli}" doctor 2>&1)" && ko "owners 外的 canary 被接受" || { grep -Eq -- "$(R gg.load_config.8 '.*')" <<< "${out}" && ok "canary 只认 owners 里的" || ko "canary 拒因不对：${out}"; }
 printf 'owners = alice\nlogin = alice\nidentity = %s\ncanary = alice/a ALICE/b\n' "${ME}" | cfg
-out="$("${cli}" check 2>&1)" && ko "一个 owner 两个 canary 被接受" || { grep -Eq -- "$(R gg.load_config.9 '.*')" <<< "${out}" && ok "一个 owner 只认一个 canary" || ko "canary 拒因不对：${out}"; }
+out="$("${cli}" doctor 2>&1)" && ko "一个 owner 两个 canary 被接受" || { grep -Eq -- "$(R gg.load_config.9 '.*')" <<< "${out}" && ok "一个 owner 只认一个 canary" || ko "canary 拒因不对：${out}"; }
 mv "${T}/config/config.bak" "${T}/config/config"
 
 echo "== update / activate 的哈希门"
@@ -760,6 +785,9 @@ expect "写 PAT 两个认证头都核到 401：记「已核」" test "$(grep -c 
 expect "sudoers、helper 链接、libexec、状态已删" test ! -e "${T}/sudoers.d/gitgator" -a ! -L "${T}/bin/git-remote-gitgator" -a ! -e "${T}/libexec" -a ! -e "${T}/state"
 expect "用户 gitgator（dscl -delete）与家目录已删" test "$(grep -- '-delete' "${T}/dscl.log")" = ". -delete /Users/gitgator" -a ! -e "${T}/home" -a ! -e "${T}/dscl/Users/gitgator"
 expect "没有 --purge：你的 config 留着" test -f "${T}/config/config"
+expect "推送日志两份都删（不看 --purge）" test ! -e "${T}/log" -a ! -e "${T}/.local/state/gitgator"
+grep -qF -- "$(M gg.un_canary_links.1)" <<< "${out}" && grep -q "https://github.com/alice/[^ ]*/settings" <<< "${out}" &&
+  ok "结尾列出 canary 仓的删除入口（不删 GitHub 上的仓）" || ko "缺 canary 删除入口：${out}"
 n_cred="$(grep -nF -- "$(M gg.un_keychain.1 gitgator-gh-read)" <<< "${out}" | cut -d: -f1)" n_sud="$(grep -nF -- "$(M gg.status.deleted)  ${T}/sudoers.d" <<< "${out}" | cut -d: -f1)"
 n_link="$(grep -nF -- "$(M gg.status.deleted)  ${T}/bin/git-remote-gitgator" <<< "${out}" | cut -d: -f1)" n_user="$(grep -nF -- "$(M gg.status.deleted)  $(M gg.un_user.2)" <<< "${out}" | cut -d: -f1)"
 expect "顺序：凭据 → sudoers → 链接 → 用户最后" test "${n_cred}" -lt "${n_sud}" -a "${n_sud}" -lt "${n_link}" -a "${n_link}" -lt "${n_user}"
@@ -817,7 +845,7 @@ expect "第 4 步前说明三件事（建用户、写 sudoers、输一次密码�
 expect "第 4 步说明含输密码" grep -qF -- "$(M gg.confirm_stage.4)" <<< "${out}"
 expect "不在终端：按默认继续、不读输入" test "$(grep -cF -- "$(M gg.confirm_stage.7)" <<< "${out}")" = 2
 expect "第 7 步前列出要写的全局 gitconfig 条目" grep -qF "url.gitgator::ssh://.pushInsteadOf = ssh://" <<< "${out}"
-expect "第 7 步前列出会被拒推的仓（问已装的 helper）" grep -qF -- "$(M gg.refused_repos.2 "${I}/code/x" git@gitlab.example.org:t/x.git "$(M remote.route.10 gitlab.example.org)")" <<< "${out}"
+expect "第 7 步前列出会被拒推的仓（问已装的 helper）" grep -qF -- "$(M gg.refused_repos.2 "$(M remote.route.10 '' | sed 's/^ *//')" 1 gitlab.example.org/x)" <<< "${out}"
 expect "init 写出的 config 带默认身份" grep -qx 'identity = alice <alice@users.noreply.github.com>' "${I}/config/config"
 expect "第一步选的语言写进 config（GG_TEST_LANG=en 时答 2）" grep -qx "lang = ${GG_LANG}" "${I}/config/config"
 expect "选语言后的输出用所选语言" grep -qF -- "$(M gg.confirm_stage.1)" <<< "${out}"
@@ -877,9 +905,10 @@ expect "预演里 Keychain 替身只被读（find-generic-password）、dscl 替
 will="$(sed -nE "s/.*\[gitgator\] $(R gg.run.1)//p" <<< "${out}")"
 grep -qF -- "$(M gg.ensure_canary.2 alice gitgator-canary)" <<< "${will}" && grep -Eq -- "$(R gg.stage7.3 '.*' '.*' '.*')" <<< "${will}" &&
   ok "预演列出 $(wc -l <<< "${will}" | tr -d ' ') 个写动作（含建 canary、开全局改写）" || ko "预演列的不全：${will}"
-out="$(printf '\n' | jj install --init 2>&1)" && ok "随后真跑 install --init 退出 0" || ko "真跑失败：$(tail -5 <<< "${out}")"
+out="$(printf '\n' | jj install --init 2>&1)" && ok "随后真跑 install --init 退出 0" || ko "真跑失败：$(tail -25 <<< "${out}")"
 done_="$(sed -nE "s/.*\[gitgator\] $(R gg.run.2)//p" <<< "${out}")" # 撤权提示不换行：「已执行」可能接在提示同一行
-expect "真跑的「已执行」与预演的「将执行」逐行一致" test "${done_}" = "${will}"; [[ ${done_} == "${will}" ]] || diff <(echo "${will}") <(echo "${done_}")
+heads="$(sed -E 's/(：|（|: | \().*//' <<< "${will}")" # 真跑只打说明的标题
+expect "真跑的「已执行」与预演的「将执行」逐项对应（真跑只打标题）" test "${done_}" = "${heads}"; [[ ${done_} == "${heads}" ]] || diff <(echo "${heads}") <(echo "${done_}")
 expect "真跑完成第 7 步" test -f "${J}/state/stage7"
 expect "真跑经 sudo 替身切身份（反证上面的零调用断言有效）" test -s "${J}/sudo.log"
 out="$(jj install --init --dry-run 2>&1 < /dev/null)" && ! grep -Eq -- "$(R gg.run.1)" <<< "${out}" && ok "装好后再预演：没有要做的写动作" || ko "装好后预演仍要写：${out}"

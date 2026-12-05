@@ -202,6 +202,7 @@ sub mask {
 }
 # scan_text(位置, 文本, 是否认行内放行标记, 目的地旧版本的行集)：标记只对文件内容生效，树里的文件名、ref 名、提交说明不认；
 # 旧版本里原样已有的行不报（已在目的地上，拦了也收不回）
+my @log_hits;
 sub scan_text {
   my ($where, $text, $marker_ok, $old, $path) = @_;
   # allow 清单同行内标记：只认文件内容，按文件路径匹配
@@ -215,6 +216,7 @@ sub scan_text {
       next if grep { $rule =~ $_ } @ok;
       next unless $l =~ $rules{$rule};
       push @hits, mask("$where:$line  $rule  $&");
+      push @log_hits, ($rule =~ /^kw:/ ? 'keyword' : $rule) . " $where:$line"; # 推送日志：关键词只记类别，不记词与命中原文
     }
   }
 }
@@ -343,6 +345,11 @@ for my $obj (@objects) {
 close($cat) or die msg(q{scan.catfile_fail}) . "\n";
 
 # ---- 6. 判决 ----
+# 推送日志（只服务端）：可见性与命中类别、位置交给 pre-receive 写日志；写不了不影响判决
+if ($server && defined $ENV{GG_SCAN_OUT} && open(my $lo, '>', $ENV{GG_SCAN_OUT})) {
+  print {$lo} "vis=$vis\n", map {"hit=$_\n"} @log_hits[0 .. ($#log_hits > 49 ? 49 : $#log_hits)];
+  close $lo;
+}
 exit 0 unless @hits;
 my $n = @hits;
 print STDERR "\n[push-scan] " . msg(q{scan.summary}, mask($repo_id), $n) . "\n  $VIS_NOTE{$vis}\n";

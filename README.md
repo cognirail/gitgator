@@ -38,10 +38,10 @@ Every git push (any host)
 git fetch / pull / clone → straight to GitHub with a read-only token; the gateway isn't involved
 ```
 
-- The write PAT lives only in `/Users/gitgator` (mode 700). Installation removes write access from this machine — your local gh login, this machine's SSH key on GitHub, write PATs stored here — and gives your account one read-only token per owner (fine-grained, Contents read-only, any expiration, none included; if it has one, the daily `check` reminds you 30 days before it expires), so pulls keep working. Credentials on your other devices and CI are left alone.
+- The write PAT lives only in `/Users/gitgator` (mode 700). Installation removes write access from this machine — your local gh login, this machine's SSH key on GitHub, write PATs stored here — and gives your account one read-only token per owner (fine-grained, Contents read-only, any expiration, none included; if it has one, the daily `doctor` reminds you 30 days before it expires), so pulls keep working. Credentials on your other devices and CI are left alone.
 - Repos you clone later need no setup: the global rewrite catches every push.
 - Gateway code and rules live in root-owned `/usr/local/libexec/gitgator`; your account can't change them. Changing rules needs `sudo -k` (password every time) and a manifest-hash check.
-- Nothing on the client side helps: `--no-verify`, a different `core.hooksPath`, a GUI client — the verdict is made inside the gitgator process. If an agent deletes the rewrite rules or the helper, pushes to GitHub still fail for lack of credentials, and the daily `check` reports it.
+- Nothing on the client side helps: `--no-verify`, a different `core.hooksPath`, a GUI client — the verdict is made inside the gitgator process. If an agent deletes the rewrite rules or the helper, pushes to GitHub still fail for lack of credentials, and the daily `doctor` reports it.
 - Stale gateway cache, GitHub rejection, network timeouts all fail closed: when in doubt, nothing is forwarded and nothing is reported as success.
 
 ## What it blocks
@@ -89,6 +89,8 @@ bin/gitgator install --init   # run as yourself; it calls sudo itself where root
 `--init` walks through seven steps, one question at a time: first the interface language (Chinese or English), then your GitHub login, owners and commit identity; your keyword list; which non-GitHub hosts to pass through; then the gateway, the write PAT, swapping your write access for read-only tokens, and the global push rewrite. It calls `sudo` only where root is needed. You still do three things by hand, on purpose: issue the write PAT, issue the read-only tokens, and remove this machine's write credentials in the browser. If it stops halfway, run the same command again; it resumes where it left off. Add `--dry-run` to see every action it would take, printed as "will run", without changing anything.
 
 See [docs/manual.md](docs/manual.md) for the steps in detail.
+
+After install, `bin/gitgator doctor` is the self-check (`--fix` offers to repair what it can, asking first), and `bin/gitgator log` shows recent pushes from two desensitized logs: the gateway's `/var/log/gitgator/push.jsonl` and the routing log `~/.local/state/gitgator/route.jsonl`.
 
 ## Costs
 

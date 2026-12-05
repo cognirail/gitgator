@@ -41,7 +41,7 @@ gitGator 的思路：把 GitHub 写凭据从你的账号拿走，交给一个独
 | 场景 | 结果 |
 | --- | --- |
 | 用任何客户端手段绕过（`--no-verify`、改 hooksPath、GUI） | 拦：判决在 gitgator 进程里，客户端参数与配置影响不到 |
-| agent 删掉全局 `pushInsteadOf` 或 helper，或给仓写显式 `pushurl` | 推 GitHub 仍因没有写凭据失败；每日 `check` 报出 |
+| agent 删掉全局 `pushInsteadOf` 或 helper，或给仓写显式 `pushurl` | 推 GitHub 仍因没有写凭据失败；每日 `doctor` 报出 |
 | 网关的 hook、扫描器、规则文件缺失或不可执行 | 拦：入口先预检，不齐全就不启动 receive-pack |
 | agent 读 gitgator 的 GitHub 令牌 | 读不到：`/Users/gitgator` 权限 700；sudo 只对三个入口免密（见第 4 节） |
 | agent 直接调网关入口，传伪造的仓标识（`..`、链接、不在 owners 的 owner） | 拒：入口严格校验仓标识（见第 4 节「入口校验」），不合格不建任何目录 |
@@ -51,7 +51,7 @@ gitGator 的思路：把 GitHub 写凭据从你的账号拿走，交给一个独
 | agent 用你浏览器里的 GitHub 登录会话签发令牌或加 SSH key | **残余风险**：GitHub 对这些操作要求 sudo mode 再认证，但认证后 2 小时内免认证。缓解：agent 的浏览器用独立、无 GitHub 登录的 profile |
 | agent 用只读令牌 | 只能读：只读令牌是 fine-grained、Contents 只读，安装时的发放门实测写不进 |
 
-硬边界只在 GitHub 一侧：你的账号没有写凭据。helper 与全局改写在你的账号里，用来分流和防手滑，被删由 `check` 报出。
+硬边界只在 GitHub 一侧：你的账号没有写凭据。helper 与全局改写在你的账号里，用来分流和防手滑，被删由 `doctor` 报出。
 
 ## 3. 两条路径
 
@@ -97,7 +97,7 @@ gitGator 的思路：把 GitHub 写凭据从你的账号拿走，交给一个独
 ```
 
 - **接管方式**：全局 gitconfig 对每个前缀写一条 `url."gitgator::<前缀>".pushInsteadOf = <前缀>`，前缀是 `git@`、`http://`、`https://`、`ssh://`。推送地址变成 `gitgator::<原地址>`，git 因此调用 remote helper `git-remote-gitgator`。origin 一字不改，新 clone 的仓自动生效。每个前缀单写一条，是因为 insteadOf 会吃掉匹配的前缀，目标里要原样补回，helper 才拿得到完整原地址、分得开 https 与 http。
-- **helper 只分流不判决**：helper 跑在你的账号里，能被删、被改，所以它只决定走哪一路；判决全部在 gitgator 进程里。helper 用 remote helper 协议的 `connect` 把 `git-receive-pack` 桥到网关，只接推送。放行 host 的 https / http 交给 git 自带的 `git-remote-https`，ssh 与 `git@` 写法由 helper 起 ssh（认 `GIT_SSH_COMMAND` 与 `core.sshCommand`，不经 shell）：放行前先用同一条 ssh 命令加 `-G` 取实际连到的主机，是 `github.com` 或 `*.github.com` 就拒绝，解析不出也拒绝。helper 另做一项防手滑检查：同一仓同时有 GitHub 与 `refuse_remote_hosts` 里 host 的 remote 时，拒推 GitHub。helper 只读 root 所有的 libexec 里的规则，`git-remote-gitgator --route <地址>` 输出与真推送同一判据的分流结果，安装和 `check` 都用它。
+- **helper 只分流不判决**：helper 跑在你的账号里，能被删、被改，所以它只决定走哪一路；判决全部在 gitgator 进程里。helper 用 remote helper 协议的 `connect` 把 `git-receive-pack` 桥到网关，只接推送。放行 host 的 https / http 交给 git 自带的 `git-remote-https`，ssh 与 `git@` 写法由 helper 起 ssh（认 `GIT_SSH_COMMAND` 与 `core.sshCommand`，不经 shell）：放行前先用同一条 ssh 命令加 `-G` 取实际连到的主机，是 `github.com` 或 `*.github.com` 就拒绝，解析不出也拒绝。helper 另做一项防手滑检查：同一仓同时有 GitHub 与 `refuse_remote_hosts` 里 host 的 remote 时，拒推 GitHub。helper 只读 root 所有的 libexec 里的规则，`git-remote-gitgator --route <地址>` 输出与真推送同一判据的分流结果，安装和 `doctor` 都用它。
 - **sudoers**：`NOPASSWD` 只有三条：`gitgator-serve receive *`、`gitgator-serve check`、`gitgator-serve visibility *`；`env_reset`。没有 upload：拉取不经网关。
 - **入口校验**：sudoers 不限参数，所以 `gitgator-serve` 自己校验 receive 与 visibility 的仓标识：完整匹配 `github.com/<owner>/<repo>`（owner 只认 `[A-Za-z0-9-]` 且不超过 39 字符，仓名只认 `[A-Za-z0-9._-]` 且不以 `.` 开头）；owner 在 `policy/owners` 里（不分大小写）；缓存仓路径已存在的部分（可能是链接）解析后必须仍在 `repos/github.com/` 下。不合格就拒，不建任何目录，报错只回显转义后的原值。网关也不读调用方的任何环境变量。
 - **缓存仓**：按 `repos/github.com/<owner>/<repo>.git` 首次见到时建，不需要登记。GitHub 的 refs 是唯一事实源，网关裸仓只是缓存，每次推送前从 GitHub 刷新；仍落后时由第 a 步的快照比对拒掉。扫描器复用同一份快照判断哪些提交 GitHub 上已有。
@@ -106,6 +106,21 @@ gitGator 的思路：把 GitHub 写凭据从你的账号拿走，交给一个独
 - **网关仓钉住 hooksPath**：每个网关仓写仓级 `core.hooksPath=<libexec>/hooks`。不钉时，进程若继承了全局 `core.hooksPath`，pre-receive 不会运行。
 - **gitgator 的 git 凭据**：HTTPS + git 内置的 `credential-store`（文件 600）。CommandLineTools 自带的 gitconfig 配了 osxkeychain，gitgator 没有钥匙串会弹窗，所以先放一个空值清掉再加 store。
 - **fail-closed**：部件缺失、缓存落后、可见性不明、GitHub 拒收、网络超时，一律不放行，也不误报成功。
+
+### 推送日志
+
+用来看功能在实际推送里有没有起作用，已脱敏。两份，每次推送各写一行 JSON：
+
+| 日志 | 谁写 | 记什么 | 可信度 |
+|---|---|---|---|
+| `/var/log/gitgator/push.jsonl` | gitgator 用户在 pre-receive 里写；目录归 gitgator、755，文件 644 | 每次经网关的推送 | 你的账号能读不能写，可作记录 |
+| `~/.local/state/gitgator/route.jsonl` | helper 在你的账号里写 | 每次推送的分流结果（gateway / pass / refuse） | 你的账号能改，只用来查功能，不作证据 |
+
+- 字段：时间、分流、host 与 owner/repo、ref 名、提交数、网关判决（allow / deny）与停在哪一步（snapshot / identity / scan / forward / readback）、扫描命中类别（密钥规则名，关键字只记 `keyword`，不记是哪个词）及文件路径:行号与短提交哈希、仓可见性、转推结果、耗时。
+- 不记：令牌、认证头、URL 里的 userinfo、命中的原文、文件内容、author / committer 邮箱、本地仓的绝对路径。
+- 每份到 5 MB 轮转成 `<文件>.1`。写日志失败不影响推送。
+- `bin/gitgator log [N]` 把两份合在一起，按时间倒序打印最近 N 条（默认 20）；`install --init` 结尾告诉你两份的位置。
+- `doctor` 多一项：route 日志里 7 天内有分流到网关的推送，网关日志却一条没有，报 FAIL（推送没到网关）。
 
 ## 5. 规则
 
@@ -156,7 +171,7 @@ gitGator 的思路：把 GitHub 写凭据从你的账号拿走，交给一个独
 - `bin/gitgator` 与 `bin/gh-read` 以 config 的 `lang` 为准，不看环境变量。网关侧（serve、pre-receive、扫描器、服务端 check、helper）读 update 时写进 libexec 的 `policy/lang`，所以改了 `lang` 要 `update` + `activate` 网关才跟上。客户端 pre-push 里的扫描器先认 `GG_LANG` 环境变量，再认 config 的 `lang`。
 - 回落顺序：所选语言 → `zh` → key 本身。缺的文案不会输出空串。
 - 文案文件本身也在执行链里：`gitgator-chain` 先不读任何文案，只核 `i18n.sh`、`i18n.pl`、`i18n/zh`、`i18n/en`（`policy/lang` 存在时连它一起核；它可缺，缺了按中文）只有 root 可写；没过就用固定双语句报错、退出码 2，调用方不再加载这些文件。
-- 不翻译的：给程序读的词（remote helper 协议、`--route` 输出的 `gateway` / `pass` / `refuse`、`check` 行首的 `FAIL`）和 sudoers 首行标记 `# gitGator：`（uninstall 凭它认归属，改了就认不出旧装）；还有文案加载器不可信时用的 5 句固定双语拒因：`gitgator-chain` 的用法错、文案文件权限不对、文案文件缺失，`gitgator-serve` 的读不到 conf、执行链校验未过。
+- 不翻译的：给程序读的词（remote helper 协议、`--route` 输出的 `gateway` / `pass` / `refuse`、`doctor` 行首的 `FAIL`）和 sudoers 首行标记 `# gitGator：`（uninstall 凭它认归属，改了就认不出旧装）；还有文案加载器不可信时用的 5 句固定双语拒因：`gitgator-chain` 的用法错、文案文件权限不对、文案文件缺失，`gitgator-serve` 的读不到 conf、执行链校验未过。
 
 ### 改规则：update / activate
 
@@ -174,7 +189,7 @@ gitGator 的思路：把 GitHub 写凭据从你的账号拿走，交给一个独
 | 网关写令牌（classic PAT，`repo` + `workflow`，No expiration） | 只在 `/Users/gitgator`（700） | 网关转推、查可见性与 fork 上游 |
 | 只读令牌（每个 owner 一枚 fine-grained，Contents 只读，有效期 1 年） | 你的 Keychain（服务名 `gitgator-gh-read`，账号 = owner），`git-credential-gitgator` 按请求路径的 owner 取 | 本地 fetch / pull / clone；读 API（`bin/gh-read`） |
 
-写令牌用 classic：网关一枚令牌要转推所有 owner，fine-grained 只能有一个 resource owner。只读令牌的发放门：读私有 canary 得 200、API 写得 403（真实环境另验 git 写被拒）。有效期不限：签发时 Expiration 随你选（含 No expiration）；有到期日的，每日 `check` 在剩余不到 30 天时提示续签，过期即 FAIL。
+写令牌用 classic：网关一枚令牌要转推所有 owner，fine-grained 只能有一个 resource owner。只读令牌的发放门：读私有 canary 得 200、API 写得 403（真实环境另验 git 写被拒）。有效期不限：签发时 Expiration 随你选（含 No expiration）；有到期日的，每日 `doctor` 在剩余不到 30 天时提示续签，过期即 FAIL。
 | 你的其他写凭据 | 你自己保管 | 见下 |
 
 撤旧授权的标准是「**这台机器**上的账号（和 agent）碰不到写凭据」，不要求删光账号下所有凭据：
@@ -199,7 +214,7 @@ fine-grained PAT 一枚只属于一个 owner，`owners` 有几个签几枚。组
 | 4 建网关 | 先说明三件事等确认：建隐藏、不能登录的系统用户 gitgator；写 sudoers（只能免密调推送入口、只读自检与可见性查询）；这一步要输登录密码。然后建用户、导出 libexec 并核清单哈希后激活、写 sudoers（`visudo -c` 校验）、给 gitgator 配 credential store、校验执行链 | 系统用户、libexec、sudoers |
 | 5 网关写令牌 | 打开预填签发页（classic PAT，`repo` + `workflow`，No expiration）；读入后核属主与 scope，存进 gitgator 家目录；每个 owner 建私有 canary（同名已存在就换名，写进 `canary`）；经网关实推每个 canary；门禁实测：密钥必须被网关扫描器拒、workflow 文件必须能写 | 网关可写 GitHub；每个 owner 下多一个私有 canary |
 | 6 撤写留读 | 以你的账号跑 `probe allow`（撤权前正控）与 `read-token`（每个 owner 签只读令牌存 Keychain，写拉取配置，过发放门）；再以 root 退出本机 gh、打开撤权页面等你撤完本机写授权，撤完立刻经网关对每个 canary 各推一次 | 你的账号能读；本机写授权已撤 |
-| 7 开全局改写 | 先跑 `probe deny`（本机三条直写路径全拒；不过就指出私钥指纹或路径，处理后回车重验）；说明要写的四条键与会被拒推的仓等确认；链接 helper；写四条 pushInsteadOf 并读回核对（改前备份）；列出本地每个仓的分流；新 clone 私有 canary 实推：干净提交成功、假密钥被网关拒；打印日常用法 | `~/.gitconfig` |
+| 7 开全局改写 | 先跑 `probe deny`（本机三条直写路径全拒；不过就指出私钥指纹或路径，处理后回车重验）；说明要写的四条键与会被拒推的仓等确认；链接 helper；写四条 pushInsteadOf 并读回核对（改前备份）；列出本地每个仓的分流；新 clone 私有 canary 实推：干净提交成功、假密钥被网关拒；打印日常用法和两份推送日志的位置 | `~/.gitconfig` |
 
 顺序是「先验证新链路，再撤旧授权」：第 5 步证明网关能写，`probe allow` 证明旧路径此刻能写，撤完再用 `probe deny` 证明旧路径写不进。撤完到第 7 步开好改写之间你直接推 GitHub 会报认证失败，这几步在同一次运行里接续。
 
@@ -222,8 +237,8 @@ fine-grained PAT 一枚只属于一个 owner，`owners` 有几个签几枚。组
 | 9 | 推 `git.example.com`（`*.example.com` 在放行名单） | 原样放行，用你原有的凭据，不扫描 |
 | 10 | 推 gitlab.com 等未放行、未支持的 host | 拒绝，提示加放行名单 |
 | 11 | 推本地路径 | 不改写、不拦 |
-| 12 | 显式 `pushurl`、`host:path` 写法 | 不吃改写；推 GitHub 因无写凭据失败；每日 `check` 报出 |
-| 13 | agent 删掉全局 pushInsteadOf | 推 GitHub 仍因无写凭据失败；推其他 host 不再经过 gitGator；每日 `check` 报 `FAIL 全局 pushInsteadOf 不全` |
+| 12 | 显式 `pushurl`、`host:path` 写法 | 不吃改写；推 GitHub 因无写凭据失败；每日 `doctor` 报出 |
+| 13 | agent 删掉全局 pushInsteadOf | 推 GitHub 仍因无写凭据失败；推其他 host 不再经过 gitGator；每日 `doctor` 报 `FAIL 全局 pushInsteadOf 不全` |
 | 14 | `--no-verify`、改 `core.hooksPath`、换 GUI | 无影响 |
 | 15 | agent 改 `~/.config/gitgator/` | 不生效，要你 sudo 激活并核哈希 |
 | 16 | 仓公私互转 | 下一次推送即按新状态 |
@@ -236,12 +251,12 @@ fine-grained PAT 一枚只属于一个 owner，`owners` 有几个签几枚。组
 | --- | --- | --- |
 | 断网 | 推 GitHub：刷新缓存失败（`从 GitHub 刷新 … 的缓存失败（网络？仓不存在？），未推送`）或转推失败，整次拒绝，不误报成功；拉取失败；推放行 host 不受 gitGator 影响 | `git push` 的输出 |
 | GitHub API 失败（限流、5xx、超时） | 可见性 4 次请求都失败后按公开处理：公开规则全查，私有仓含关键字时被拦；重推会重新查询。fork 上游查不到则本次不豁免上游提交的身份校验 | 拦截信息里的 `仓可见性：未能确认（GitHub API 重试 3 次仍失败），按公开处理。…`；`bin/gitgator visibility` 可单独查 |
-| 全局改写被删 | 推 GitHub：直连，因账号无写凭据而认证失败；推其他 host：直连，不再经过放行 / 拒绝分流 | 每日 `check`：`FAIL 全局 pushInsteadOf 不全（要 git@ http:// https:// ssh://）…` |
-| helper 被删或被换 | 改写还在时，所有非本地 push 因找不到 helper 失败；helper 被换成别的程序也拿不到写凭据，推 GitHub 仍失败 | 每日 `check`：`FAIL /usr/local/bin/git-remote-gitgator 不在或不指向 /usr/local/libexec/gitgator` |
-| 显式 `pushurl`、`host:path` | 不吃改写：推 GitHub 认证失败；推其他 host 直连 | 每日 `check` 按 `git remote get-url --push --all` 逐个报 `FAIL 未经 gitGator：<仓>（<remote> → <地址>）` |
-| 网关写令牌被删 | 转推失败，整次拒绝；可见性查询也失败 | 每日 `check`：`FAIL 写 PAT 认证失败`；`sudo -k bin/gitgator rotate` |
-| 只读令牌快到期 / 已过期 / 被删 | 过期或被删：本地 fetch / pull / clone 私有仓认证失败；推送不受影响 | 每日 `check`：剩余不到 30 天提示续签；过期或读不了私有 canary 报 `FAIL <owner> 的只读令牌：…`；`bin/gitgator read-token` |
-| 网关部件缺失、执行链被改 | 入口预检不过（`网关部件缺失：…`、`执行链校验未过`），不启动 receive-pack，推 GitHub 全部失败 | `git push` 的输出；每日 `check` 报执行链 |
+| 全局改写被删 | 推 GitHub：直连，因账号无写凭据而认证失败；推其他 host：直连，不再经过放行 / 拒绝分流 | 每日 `doctor`：`FAIL 全局 pushInsteadOf 不全（要 git@ http:// https:// ssh://）…`；`doctor --fix` 问过后跑 `sudo -k bin/gitgator install 7` |
+| helper 被删或被换 | 改写还在时，所有非本地 push 因找不到 helper 失败；helper 被换成别的程序也拿不到写凭据，推 GitHub 仍失败 | 每日 `doctor`：`FAIL /usr/local/bin/git-remote-gitgator 不在或不指向 /usr/local/libexec/gitgator`；`doctor --fix` 问过后跑 `sudo -k bin/gitgator install 7` |
+| 显式 `pushurl`、`host:path` | 不吃改写：推 GitHub 认证失败；推其他 host 直连 | 每日 `doctor` 按 `git remote get-url --push --all` 逐个查：指向 GitHub 的报 `FAIL 未经 gitGator：<仓>（<remote> → <地址>）`，指向既不是 github.com 也不在 `pass_hosts` 的 host 按拒绝报 FAIL，指向 `pass_hosts` 里的 host 不报（反正原样放行）；`doctor --fix` 不改这一项，按提示删掉 `pushurl` 或改回 https / ssh 地址 |
+| 网关写令牌被删 | 转推失败，整次拒绝；可见性查询也失败 | 每日 `doctor`：`FAIL 写 PAT 认证失败`；`sudo -k bin/gitgator rotate` |
+| 只读令牌快到期 / 已过期 / 被删 | 过期或被删：本地 fetch / pull / clone 私有仓认证失败；推送不受影响 | 每日 `doctor`：剩余不到 30 天提示续签；过期或读不了私有 canary 报 `FAIL <owner> 的只读令牌：…`；`bin/gitgator read-token`（`doctor --fix` 问过后跑） |
+| 网关部件缺失、执行链被改 | 入口预检不过（`网关部件缺失：…`、`执行链校验未过`），不启动 receive-pack，推 GitHub 全部失败 | `git push` 的输出；每日 `doctor` 报执行链 |
 | 转推结果不明 | 读回对账对不上就报 `转推结果未知（…）：稍后 git fetch 核对，不要直接重推` 并拒 | `git push` 的输出 |
 
 ## 11. 设计取舍与否决的方案
@@ -262,7 +277,7 @@ fine-grained PAT 一枚只属于一个 owner，`owners` 有几个签几枚。组
 | 否决：匿名访问 GitHub 页面、404 算私有 | 404 与限流、网络故障难区分；网关令牌调 API 能明确拿到 `private` 字段 |
 | 撤权按「这台机器」，不删光账号凭据 | 一个账号常在多台设备与 CI 上用；本机 agent 碰不到的凭据不构成本机风险 |
 | 撤写留读 | 撤光读权限让私有仓本地拉不下来，日常代价大，又不换来安全 |
-| 不拦显式 `pushurl` 与 `host:path`，只检测 | 前缀改写匹配不到它们；GitHub 一侧没有写凭据已是硬边界，`check` 报出即可 |
+| 不拦显式 `pushurl` 与 `host:path`，只检测 | 前缀改写匹配不到它们；GitHub 一侧没有写凭据已是硬边界，`doctor` 报出即可 |
 | 放行 host 不扫描 | GitHub 以外的平台接入网关要单独的写凭据与可见性判断，逐个平台加 |
 | 规则在 root 所有的 libexec，激活核清单哈希 | 你的账号里的任何文件 agent 都能改；确认的必须是将被安装的同一份字节 |
 | config 严格解析，不 `source` | config 归你的账号所有却被 root 读，`source` 会让 agent 以 root 执行命令 |
@@ -288,7 +303,7 @@ fine-grained PAT 一枚只属于一个 owner，`owners` 有几个签几枚。组
 | `uninstall` 在 `scan_root` 里找旧版接入的仓时，`find` 的权限类报错（Permission denied / Operation not permitted）直接忽略，那些目录里的仓不会被处理 | 有放在受保护目录里的旧版仓，手动核它的 origin |
 | `pass_hosts` 只按推送地址的 host 放行，HTTP 重定向到别的 host 不再校验 | `pass_hosts` 只填你信任的 host |
 | Git LFS 的大文件实体不经网关，只有指针文件过规则 | 需要扫的内容不要放 LFS |
-| `check` 里跑 `probe deny`，会真的尝试写 GitHub（API 写、经网关推分支）来验证你的账号写不进去，不是纯只读 | 无需处理，写被拒才算通过 |
+| `doctor` 里跑 `probe deny`，会真的尝试写 GitHub（API 写、经网关推分支）来验证你的账号写不进去，不是纯只读 | 无需处理，写被拒才算通过 |
 | `read-token` 的 git 写探针只隔离到不读系统级、全局与环境变量注入的 Git 配置；探针克隆自己的仓配置照读 | 无需处理，那份配置是 gitGator 刚建的 |
 | 只认 `GIT_SSH_COMMAND` 与 `core.sshCommand`，不认旧变量 `GIT_SSH` / `GIT_SSH_VARIANT` | 改用 `GIT_SSH_COMMAND` |
 | `pass_hosts` 走 SSH 时，`GIT_SSH_COMMAND` / `core.sshCommand` 只按空白切成参数直接执行，不经 shell：值里有 `'` `"` `\` `$` `` ` `` `;` `&` `\|` `<` `>` `(` `)` `{` `}` 或换行就拒绝放行（拒因只说来源，不回显值）；`~` 与通配符不展开；带空格的可执行路径因此会被拒 | 写成不带引号的形式，路径用绝对路径；ssh 在带空格的路径下就建一个不带空格的软链 |
@@ -310,13 +325,15 @@ fine-grained PAT 一枚只属于一个 owner，`owners` 有几个签几枚。组
 
 ### 已装旧版的机器
 
-不做迁移命令。旧版装过的机器先 `sudo -k bin/gitgator uninstall`，再 `bin/gitgator install --init` 从头装。旧版 add 接入的仓还在时，`check` 会报 `FAIL 还有旧版 add 接入的仓`。旧版建的公开 canary 不再使用，删不删由你在网页上决定。
+不做迁移命令。旧版装过的机器先 `sudo -k bin/gitgator uninstall`，再 `bin/gitgator install --init` 从头装。旧版 add 接入的仓还在时，`doctor` 会报 `FAIL 还有旧版 add 接入的仓`。旧版建的公开 canary 不再使用，删不删由你在网页上决定。
 
 ### 卸载：`sudo -k bin/gitgator uninstall [--dry-run] [--purge]`
 
 一键还原，清单与判断只有一份：
 
-- **顺序**：网关写 PAT 吊销 → 各仓 origin 与全局 gitconfig → probe 标记 → Keychain 只读令牌 → 网关凭据与缓存 → sudoers → helper 链接、libexec、状态目录 → macOS 用户 gitgator 最后。
+- **顺序**：网关写 PAT 吊销 → 各仓 origin 与全局 gitconfig → probe 标记 → Keychain 只读令牌 → 网关凭据与缓存 → sudoers → helper 链接、libexec、状态目录、两份推送日志 → macOS 用户 gitgator 最后。
+- **推送日志**：`/var/log/gitgator/push.jsonl` 与 `~/.local/state/gitgator/route.jsonl` 连同各自的 `.1` 全部删掉，不管加不加 `--purge`。
+- **canary 仓**：gitGator 不删 GitHub 上的仓（网关写令牌没有 `delete_repo` scope）。卸载对 config 里 `canary` 列出的每个仓打印删除链接 `https://github.com/<owner>/<repo>/settings`，你在页面底部 Danger Zone → Delete 手动删。
 - **先认归属再删**：全局 gitconfig 只删 gitGator 写的值，备份与还原后一致才删备份；sudoers 首行是 gitGator 的标记才删；helper 链接指向 gitGator 的 libexec 才删；用户 gitgator 的属性（RealName、家目录、shell、UID 400–499、隐藏）与安装时写的一致才删，否则说明原因跳过。
 - **网关写 PAT**：不能自动吊销，提示你到网页删掉所有名为 gitgator 的 PAT，回车后逐个认证头核 401。
 - **旧版 add 接入的仓**：在 `scan_root` 里找 origin 指向网关缓存仓或 receivepack / uploadpack 调网关的仓，有写前快照按快照还原，没有就按缓存仓路径推回 GitHub 地址。
