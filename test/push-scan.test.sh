@@ -13,17 +13,34 @@ case "${TMP}" in /var/folders/* | /tmp/*) ;; *)
   ;;
 esac
 export GITGATOR_POLICY_DIR="${TMP}/cfg"
+# 界面语言：GG_TEST_LANG=en 时扫描器与断言都用英文；断言按 key 取当前语言的文案
+export GG_LANG="${GG_TEST_LANG:-zh}"
+. "${here}/../libexec/i18n.sh" || exit 1
+M() { msg "$@"; } # M <key> [参数…]：按当前语言渲染一条文案
 export GITGATOR_SCAN_OFFLINE=1 # 假 GitHub 地址不真连；ls-remote 排除另用本地裸仓测
 mkdir -p "${GITGATOR_POLICY_DIR}"
 printf '# 注释行不算\nacmecorp\nword:widg\n' > "${GITGATOR_POLICY_DIR}/keywords"
-# 假 curl：private-repo 回 404（私有），flaky-repo 回 000（查不到），其余 200（公开）
+# 假 GitHub API：private-repo 带令牌头（-H @文件）才回 200 + private:true，匿名 404；flaky-repo 超时；
+# garbled-repo 回 200 但不是 JSON；其余 200 + private:false。每次调用的参数记进 curl.log
 export GITGATOR_SCAN_CURL="${GITGATOR_POLICY_DIR}/fake-curl"
-printf '#!/bin/sh\nfor a; do u="$a"; done\ncase "$u" in */private-repo) printf 404 ;; */flaky-repo) printf 000 ;; *) printf 200 ;; esac\n' > "${GITGATOR_SCAN_CURL}"
+CURL_LOG="${TMP}/curl.log"
+cat > "${GITGATOR_SCAN_CURL}" << EOF
+#!/bin/sh
+printf '%s\\n' "\$*" >> "${CURL_LOG}"
+for a; do u="\$a"; done
+case "\$u \$*" in
+  */private-repo*" -H @"*) printf '{"id":1,"private":true}\\n200' ;;
+  */private-repo*) printf '{"message":"Not Found"}\\n404' ;;
+  */flaky-repo*) exit 28 ;;
+  */garbled-repo*) printf '<html>\\n200' ;;
+  *) printf '{"id":2,"private":false}\\n200' ;;
+esac
+EOF
 chmod +x "${GITGATOR_SCAN_CURL}"
 GH="git@github.com:me/public-repo.git"
 PRIV="git@github.com:me/private-repo.git"
-SKIP="git@code.example.com:team/x.git"
-printf 'code.example.com\n' > "${GITGATOR_POLICY_DIR}/skip-hosts"
+OTHER="git@code.example.com:team/x.git"
+HDR="${TMP}/gh-auth-header" # 只作路径传给假 curl，不读内容
 ZEROS="0000000000000000000000000000000000000000"
 AWS="AKIA$(printf 'Q%.0s' {1..16})"
 
@@ -78,14 +95,22 @@ DESC="文件内容命中关键字（大小写不敏感）"
 denies "${GH}" "${L}"
 says "a.txt"
 says "kw:acmecorp"
-line "${KW}" "${CLEAN}"
-DESC="推往 skip-hosts 里的主机不扫"
-allows "${SKIP}" "${L}"
-line "${KW}" "${CLEAN}"
-DESC="私有仓（GitHub 匿名 404）豁免关键字"
-allows "${PRIV}" "${L}"
-DESC="可见性查不到（超时 / 限流）按公开扫"
+says "$(M scan.vis.public)"
+DESC="非 GitHub 主机照扫（客户端不再有 skip-hosts）"
+denies "${OTHER}" "${L}"
+says "$(M scan.vis.not-github)"
+DESC="客户端匿名查私有仓拿不到 200：按公开扫"
+denies "${PRIV}" "${L}"
+says "$(M scan.vis.unknown)"
+DESC="客户端匿名：不带令牌头"
+if grep -q " -H @" "${CURL_LOG}"; then no "${DESC}"; else ok "${DESC}"; fi
+DESC="API 失败重试：首次 + 3 次重试，间隔 1、2、4 秒"
+: > "${CURL_LOG}"
+t0="$(date +%s)"
 denies "git@github.com:me/flaky-repo.git" "${L}"
+n="$(grep -c flaky-repo "${CURL_LOG}")" el=$(($(date +%s) - t0))
+if [[ ${n} == 4 && ${el} -ge 7 ]]; then ok "${DESC}"; else no "${DESC}（请求 ${n} 次，耗时 ${el}s）"; fi
+says "$(M scan.vis.unknown)"
 DESC="非 GitHub 的同名路径按公开扫"
 denies "https://gitlab.com/me/private-repo.git" "${L}"
 line "${KW}" "${CLEAN}"
@@ -124,9 +149,6 @@ DESC="二进制 / -diff 文件里的密钥"
 denies "${GH}" "${L}"
 says "secret:aws"
 lacks "${AWS}"
-line "${SEC}" "${CLEAN}"
-DESC="私有仓不豁免密钥格式"
-denies "${PRIV}" "${L}"
 line "${SEC}" "${CLEAN}"
 DESC="放行 aws 后不拦"
 allows "${GH}" "${L}" GITGATOR_SCAN_ALLOW=secret:aws
@@ -180,7 +202,7 @@ denies "unknown-alias:me/repo.git" "${L}"
 line "${CLEAN}" "${BASE}"
 DESC="关键字表缺失 fail-closed"
 denies "${GH}" "${L}" GITGATOR_POLICY_DIR="${TMP}/none"
-says "读不到关键字表"
+says "$(M scan.keywords_unreadable $'\001' '' | sed 's/\x01.*//')"
 
 # ---- 目的地已有的对象：ls-remote 实时排除 ----
 BARE="${TMP}/dest.git"
@@ -261,7 +283,7 @@ allows "${GH}" "${L}" GITGATOR_SCAN_ALLOW=kw:acmecorp
 printf 'github.com/me/public-repo fix/**\n' > "${AL}"
 DESC="allow 行格式不对：fail-closed"
 denies "${GH}" "${L}" GITGATOR_SCAN_ALLOW=kw:acmecorp
-says "allow 第 1 行"
+says "$(M scan.allow_cols 1)"
 rm -f "${AL}"
 
 # ---- 只报目的地旧版本里没有的行（KW 上 a.txt 已有关键字行、目录里已有 acmecorp-notes.txt）----
@@ -296,6 +318,60 @@ printf 'bin\0ary %s\0more\0' "${AWS}" > "${R}/blob.bin" && git -C "${R}" add blo
 line "${BIN2}" "${SEC}"
 DESC="没有换行的二进制文件改了就整份扫"
 denies "${GH}" "${L}"
+
+# ---- 服务端模式：带网关令牌头查可见性 ----
+SNAP="${TMP}/snapshot"
+: > "${SNAP}"
+# sscan <owner/repo> <receive 行> -> $RC / $ERR
+sscan() {
+  ERR="$(cd "${R}" && printf '%s\n' "$2" | env -u GITGATOR_SCAN_CURL perl "${S}" --server "${GITGATOR_POLICY_DIR}" "${GITGATOR_SCAN_CURL}" "${HDR}" "$1" "${SNAP}" "https://github.com/$1.git" 2>&1)"
+  RC=$?
+}
+DESC="服务端：令牌查到私有，关键字放行"
+sscan me/private-repo "${CLEAN} ${KW} refs/heads/main"
+if [[ ${RC} == 0 ]]; then ok "${DESC}"; else no "${DESC}（rc=${RC} ${ERR}）"; fi
+grep -q " -H @${HDR} " "${CURL_LOG}" && ok "服务端以 -H @头文件 传令牌" || no "服务端没带令牌头文件"
+DESC="服务端：私有仓不豁免密钥格式"
+sscan me/private-repo "${CLEAN} ${SEC} refs/heads/main"
+if [[ ${RC} == 1 ]]; then ok "${DESC}"; else no "${DESC}（rc=${RC}）"; fi
+says "$(M scan.vis.private)"
+DESC="服务端：公开仓拦关键字"
+sscan me/public-repo "${CLEAN} ${KW} refs/heads/main"
+if [[ ${RC} == 1 ]]; then ok "${DESC}"; else no "${DESC}（rc=${RC}）"; fi
+says "$(M scan.vis.public)"
+# 服务端收的 slug 已由 gitgator-serve 规范化：原样用，不再剥 .git（me/widget.git 与 me/widget 是两个仓）
+printf 'github.com/me/public-repo fix/** *\n' > "${AL}"
+DESC="服务端：allow 点名的仓本身放行"
+sscan me/public-repo "${CLEAN} ${ALW_ONLY} refs/heads/main"
+if [[ ${RC} == 0 ]]; then ok "${DESC}"; else no "${DESC}（rc=${RC} ${ERR}）"; fi
+DESC="服务端：me/public-repo.git 不套用 me/public-repo 的 allow"
+sscan me/public-repo.git "${CLEAN} ${ALW_ONLY} refs/heads/main"
+if [[ ${RC} == 1 ]]; then ok "${DESC}"; else no "${DESC}（rc=${RC} ${ERR}）"; fi
+: > "${CURL_LOG}"
+sscan me/private-repo.git "${CLEAN} ${KW} refs/heads/main"
+grep -q 'repos/me/private-repo\.git$' "${CURL_LOG}" && ok "服务端：可见性按原样 slug 查（不剥 .git）" || no "服务端可见性没按原样 slug 查：$(cat "${CURL_LOG}")"
+DESC="服务端：slug 不是规范化小写就拒"
+sscan Me/public-repo "${CLEAN} ${CLEAN} refs/heads/main"
+if [[ ${RC} != 0 ]] && [[ ${ERR} == *"$(M scan.bad_slug)"* ]]; then ok "${DESC}"; else no "${DESC}（rc=${RC} ${ERR}）"; fi
+: > "${AL}"
+
+# ---- --visibility：gitgator visibility 复用的同一个判断 ----
+vis() { perl "${S}" --visibility "${GITGATOR_SCAN_CURL}" "${HDR}" "$1" 2>&1; }
+[[ $(vis me/private-repo) == private ]] && ok "--visibility 私有" || no "--visibility 私有：$(vis me/private-repo)"
+[[ $(vis me/public-repo) == public ]] && ok "--visibility 公开" || no "--visibility 公开"
+: > "${CURL_LOG}" && vis me/public-repo.git > /dev/null
+grep -q 'repos/me/public-repo\.git$' "${CURL_LOG}" && ok "--visibility 不剥 .git：按 gitgator-serve 传的 slug 原样查" || no "--visibility 剥了 .git：$(cat "${CURL_LOG}")"
+[[ $(vis me/garbled-repo) == unknown ]] && ok "--visibility 200 但解析不出 → unknown" || no "--visibility 解析不出"
+vis '../etc' > /dev/null && no "--visibility 收了非法仓名" || ok "--visibility 拒非法仓名"
+for bad in "me/.x" "me/x;y" "me/x/y"; do vis "${bad}" > /dev/null && no "--visibility 收了 ${bad}" || ok "--visibility 拒 ${bad}"; done
+
+# ---- 关键字表格式：word: 后为空 ----
+printf 'acmecorp\n# x\nword:  \n' > "${GITGATOR_POLICY_DIR}/keywords"
+line "${CLEAN}" "${BASE}"
+DESC="word: 后为空：格式错误，按拦截处理"
+denies "${GH}" "${L}"
+says "$(M scan.keyword_empty 3)"
+printf '# 注释行不算\nacmecorp\nword:widg\n' > "${GITGATOR_POLICY_DIR}/keywords"
 
 printf '\npass=%d fail=%d\n' "${pass}" "${fail}"
 [[ ${fail} -eq 0 ]]

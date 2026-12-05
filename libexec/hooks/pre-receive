@@ -3,22 +3,27 @@
 # pre-receive —— gitGator 网关的判决与转推（以 gitgator 身份、在网关裸仓里运行；由仓级 core.hooksPath 钉住）
 #
 # a ls-remote 读 GitHub 当前 refs 快照；每个更新的 old 必须等于快照值，否则拒「先 fetch」
-# b 身份：本次新增提交的 author 与 committer 都必须是 policy/identity（fork 仓上游已有的提交在 refs/upstream/* 里，自然排除）
-# c 内容：push-scan.pl --server（密钥格式全查；关键字按 GitHub 实际可见性，私有仓豁免）
+# b 身份：本次新增提交（网关缓存里没有的）的 author 与 committer 都必须是 policy/identity
+#   （fork 仓上游已有的提交在 refs/upstream/* 里，由 gitgator-serve 按 GitHub API 的 parent 拉取，--not --all 自然排除）
+# c 内容：push-scan.pl --server（密钥格式全查；关键字按 GitHub API 现查的可见性，私有仓豁免）
 # d git push --atomic --force-with-lease 到 GitHub，租约值 = 快照值
 # e d 没有明确结果（无 porcelain 的 Done 行）→ 再读 GitHub：全部 ref 等于目标记成功，否则记「结果未知」并拒
 # 退出   0 → receive-pack 更新网关缓存；非 0 → 本地拒收（a–c 时 GitHub 未动）
 # =============================================================================
 set -u
 lib="$(cd "${0%/*}/.." && pwd -P)"
+# shellcheck source=/dev/null
+. "${lib}/i18n.sh" || exit 1 # msg：文案在 i18n/<lang>，语言读同目录 policy/lang
 . "${lib}/conf" || exit 1
 git="${GG_GIT}"
 zero='^0+$'
-fail() { printf '\n[gitgator] 拒绝：%s\n\n' "$*" >&2; exit 1; }
+fail() { msg remote.fail.1 "$*" >&2; exit 1; }
 
-repo="$(pwd -P)"
-read -r _ slug _ <<< "$(awk -v p="${repo}" '$1 == p { print; exit }' "${lib}/policy/registry")"
-[[ -n ${slug:-} ]] || fail "仓 ${repo} 不在 registry"
+# 仓标识用 gitgator-serve 校验、规范化后经 GITGATOR_SLUG 传下来的那个，不从 cwd 推；cwd 必须正是它的缓存仓
+slug="${GITGATOR_SLUG:-}"
+[[ ${slug} =~ ^[a-z0-9-]{1,39}/[a-z0-9._-]{1,100}$ && ${slug##*/} != .* ]] || fail "$(msg recv.main.1)"
+base="$(cd "${GG_HOME}/repos/github.com" 2> /dev/null && pwd -P)" || fail "$(msg serve.target.4)"
+[[ $(pwd -P) == "${base}/${slug}.git" ]] || fail "$(msg recv.main.2 "${slug}")"
 upstream="${GG_UPSTREAM_BASE}${slug}.git"
 net=(-c http.lowSpeedLimit=1 -c http.lowSpeedTime=30)
 
@@ -26,16 +31,16 @@ input="$(cat)"
 [[ -n ${input} ]] || exit 0
 
 # a 快照与 old 比对
-snapshot="$("${git}" "${net[@]}" ls-remote "${upstream}" < /dev/null)" || fail "读不到 GitHub 上 ${slug} 的 refs，未转推"
+snapshot="$("${git}" "${net[@]}" ls-remote "${upstream}" < /dev/null)" || fail "$(msg recv.main.3 "${slug}")"
 remote_oid() { awk -v r="$1" '$2 == r { print $1; exit }' <<< "${snapshot}"; }
 leases=()
 specs=()
 while read -r old new ref; do
   cur="$(remote_oid "${ref}")"
   if [[ ${old} =~ ${zero} ]]; then
-    [[ -z ${cur} ]] || fail "${ref} 在 GitHub 上已存在（${cur:0:8}），网关缓存落后：先停下当前操作，git pull --rebase 后再推"
+    [[ -z ${cur} ]] || fail "$(msg recv.main.4 "${ref}" "${cur:0:8}")"
   else
-    [[ ${cur} == "${old}" ]] || fail "${ref} 在 GitHub 上是 ${cur:-（不存在）}，不是你基于的 ${old:0:8}：先停下当前操作，git pull --rebase 后再推"
+    [[ ${cur} == "${old}" ]] || fail "$(msg recv.main.6 "${ref}" "${cur:-$(msg recv.main.5)}" "${old:0:8}")"
   fi
   leases+=("--force-with-lease=${ref}:${cur}")
   if [[ ${new} =~ ${zero} ]]; then specs+=(":${ref}"); else specs+=("${new}:${ref}"); fi
@@ -45,16 +50,17 @@ done <<< "${input}"
 want="$(head -n1 "${lib}/policy/identity")"
 while read -r old new ref; do
   [[ ${new} =~ ${zero} ]] && continue
-  bad="$("${git}" log --format='%h %an <%ae> | %cn <%ce>' "${new}" --not --all |
+  log="$("${git}" log --format='%h %an <%ae> | %cn <%ce>' "${new}" --not --all)" || fail "$(msg recv.main.7 "${ref}")"
+  bad="$(printf '%s\n' "${log}" |
     awk -F ' \\| ' -v w="${want}" '{ split($1, a, " "); id = substr($1, length(a[1]) + 2); if (id != w || $2 != w) print }')"
-  [[ -z ${bad} ]] || fail "$(printf '%s 有提交的 author / committer 不是 %s：\n%s\n  修正：git config user.name / user.email 设好后 git rebase -r --exec "git commit --amend --no-edit --reset-author" <基点>' "${ref}" "${want}" "${bad}")"
+  [[ -z ${bad} ]] || fail "$(msg recv.main.8 "${ref}" "${want}" "${bad}")"
 done <<< "${input}"
 
 # c 内容（目的地已有的提交用 a 的快照，不再问一次 GitHub）
-snapfile="$(mktemp)" || fail "建临时文件失败"
+snapfile="$(mktemp)" || fail "$(msg gg.cmd_check.5)"
 trap 'rm -f "${snapfile}"' EXIT
 printf '%s\n' "${snapshot}" > "${snapfile}"
-printf '%s\n' "${input}" | /usr/bin/perl "${lib}/push-scan.pl" --server "${lib}/policy" "${GG_CURL}" "${slug}" "${snapfile}" "${upstream}" || exit 1
+printf '%s\n' "${input}" | /usr/bin/perl "${lib}/push-scan.pl" --server "${lib}/policy" "${GG_CURL}" "${GG_HOME}/.gh-auth-header" "${slug}" "${snapfile}" "${upstream}" || exit 1
 
 # d 转推（转推子进程去掉 GIT_QUARANTINE_PATH：本地 bare 上游会因它拒收；HTTPS 上游不受影响，对象仍经 GIT_OBJECT_DIRECTORY 读到）
 out="$(env -u GIT_QUARANTINE_PATH "${git}" "${net[@]}" push --porcelain --atomic "${leases[@]}" "${upstream}" "${specs[@]}" 2>&1 < /dev/null)"
@@ -63,15 +69,15 @@ if [[ ${rc} == 0 ]]; then
   exit 0
 fi
 if grep -q '^Done$' <<< "${out}" || grep -q '^!' <<< "${out}"; then
-  fail "$(printf 'GitHub 拒收，GitHub 与网关都未更新：\n%s' "${out}")"
+  fail "$(msg recv.main.9 "${out}")"
 fi
 
 # e 结果不明 → 读回对账
-after="$("${git}" "${net[@]}" ls-remote "${upstream}" < /dev/null)" || fail "转推结果未知（读回也失败）：稍后 git fetch 核对，不要直接重推"
+after="$("${git}" "${net[@]}" ls-remote "${upstream}" < /dev/null)" || fail "$(msg recv.main.10)"
 ok=1
 while read -r old new ref; do
   got="$(awk -v r="${ref}" '$2 == r { print $1; exit }' <<< "${after}")"
   if [[ ${new} =~ ${zero} ]]; then [[ -z ${got} ]] || ok=0; else [[ ${got} == "${new}" ]] || ok=0; fi
 done <<< "${input}"
 [[ ${ok} == 1 ]] && exit 0
-fail "$(printf '转推结果未知（GitHub 当前与目标不一致，原请求可能稍后生效）：稍后 git fetch 核对，不要直接重推\n%s' "${out}")"
+fail "$(msg recv.main.11 "${out}")"

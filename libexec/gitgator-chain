@@ -1,35 +1,59 @@
 #!/bin/bash
 # =============================================================================
 # gitgator-chain <libexec 目录> —— 执行链校验：gitgator 持写凭据时会执行的每个文件，解析到真实路径后，
-#   文件本身与全部祖先目录都必须 root 所有、组与其他人不可写（组可写只容 wheel）。不满足 exit 1。
+#   文件本身与全部祖先目录都必须 root 所有、组与其他人不可写（组可写只容 wheel）。
 #   为什么：/usr/bin/git 是转发壳，本机会转到 admin 组可写的 /Applications/Xcode.app；
 #   网关只调 CommandLineTools 的 git 与 SIP 保护的系统程序，这里证明这一点在本机成立。
+#   先只校验文案加载器（i18n.sh、i18n.pl、i18n/、policy/lang），过了才加载它；没过时它不可信，拒因用固定双语句。
 # 输出   每个不满足的路径一行；全部满足时输出 ok。
+# 退出   0 全过 · 1 有不满足的路径 · 2 文案加载器本身没过（调用方也不能再加载它）
 # =============================================================================
 set -u
-lib="${1:?用法：gitgator-chain <libexec 目录>}"
-. "${lib}/conf" || exit 1
-core="$("${GG_GIT}" --exec-path)" || { echo "取不到 ${GG_GIT} 的 exec-path"; exit 1; }
-/usr/bin/perl -e '
-  use strict; use Cwd qw(abs_path);
-  my $bad = 0;
-  for my $f (@ARGV) {
-    my $p = abs_path($f);
-    unless (defined $p && -e $p) { print "缺失 $f\n"; $bad = 1; next }
-    while (1) {
-      my @s = lstat $p or do { print "读不到 $p\n"; $bad = 1; last };
-      my ($mode, $uid, $gid) = ($s[2], $s[4], $s[5]);
-      if ($uid != 0 || ($mode & 002) || (($mode & 020) && $gid != 0)) {
-        printf "可被非 root 改写 %s（uid=%d gid=%d mode=%o，来自 %s）\n", $p, $uid, $gid, $mode & 07777, $f;
-        $bad = 1;
+[[ -n ${1:-} ]] || { echo 'gitGator: 用法 / usage: gitgator-chain <libexec>' >&2; exit 1; }
+lib="$1"
+# scan <文件…>：逐个核，每个不满足的路径输出一行「missing|unreadable|writable<TAB>路径…」；不读任何文案
+scan() {
+  /usr/bin/perl -e '
+    use strict; use Cwd qw(abs_path);
+    for my $f (@ARGV) {
+      my $p = abs_path($f);
+      unless (defined $p && -e $p) { print "missing\t$f\n"; next }
+      while (1) {
+        my @s = lstat $p or do { print "unreadable\t$p\n"; last };
+        my ($mode, $uid, $gid) = ($s[2], $s[4], $s[5]);
+        if ($uid != 0 || ($mode & 002) || (($mode & 020) && $gid != 0)) {
+          printf "writable\t%s\t%s\t%s\t%o\t%s\n", $p, $uid, $gid, $mode & 07777, $f;
+        }
+        last if $p eq "/";
+        $p =~ s{/[^/]+$}{}; $p = "/" if $p eq "";
       }
-      last if $p eq "/";
-      $p =~ s{/[^/]+$}{}; $p = "/" if $p eq "";
     }
-  }
-  print "ok\n" unless $bad;
-  exit $bad;
-' "${GG_GIT}" "${core}/git-remote-https" "${core}/git-credential-store" "${core}/git-receive-pack" \
+  ' "$@"
+}
+loader=("${lib}/i18n.sh" "${lib}/i18n.pl" "${lib}/i18n/zh" "${lib}/i18n/en")
+[[ -e ${lib}/policy/lang || -L ${lib}/policy/lang ]] && loader+=("${lib}/policy/lang") # 可缺：缺了按 zh
+bad="$(scan "${loader[@]}")"
+if [[ -n ${bad} ]]; then
+  while IFS=$'\t' read -r kind p _; do
+    if [[ ${kind} == missing ]]; then echo "gitGator: ${p} 缺失 / missing"; else echo "gitGator: ${p} 权限不对 / bad permissions"; fi
+  done <<< "${bad}"
+  exit 2
+fi
+# shellcheck source=/dev/null
+. "${lib}/i18n.sh" || exit 2 # msg：文案在 i18n/<lang>，语言读同目录 policy/lang
+. "${lib}/conf" || exit 1
+core="$("${GG_GIT}" --exec-path)" || { echo "$(msg chain.main.2 "${GG_GIT}")"; exit 1; }
+bad="$(scan "${GG_GIT}" "${core}/git-remote-https" "${core}/git-credential-store" "${core}/git-receive-pack" \
   "${core}/git-upload-pack" /usr/bin/curl /usr/bin/perl /bin/bash /usr/bin/env /usr/bin/awk \
   "${lib}/gitgator-serve" "${lib}/gitgator-chain" "${lib}/gitgator-check" "${lib}/hooks/pre-receive" "${lib}/push-scan.pl" "${lib}/conf" \
-  "${lib}/policy/keywords" "${lib}/policy/allow" "${lib}/policy/identity" "${lib}/policy/registry"
+  "${loader[@]}" "${lib}/policy/keywords" "${lib}/policy/allow" "${lib}/policy/identity" "${lib}/policy/owners")"
+[[ -z ${bad} ]] && { echo ok; exit 0; }
+while IFS=$'\t' read -r kind p uid gid mode f; do
+  case "${kind}" in
+    missing) msg chain.missing "${p}" ;;
+    unreadable) msg chain.unreadable "${p}" ;;
+    *) msg chain.writable "${p}" "${uid}" "${gid}" "${mode}" "${f}" ;;
+  esac
+  echo
+done <<< "${bad}"
+exit 1

@@ -1,0 +1,150 @@
+#!/bin/bash
+# =============================================================================
+# git-remote-gitgator —— 所有推送的分流口（以你的账号运行；/usr/local/bin 里的同名链接指向本文件）
+#
+# 来路   你的全局 gitconfig 对 https:// · http:// · ssh:// · git@ 各有一条 url."gitgator::<前缀>".pushInsteadOf = <前缀>，
+#        推送地址被改写成 gitgator::<原地址>，Git 调本文件：$1 remote 名，$2 原地址；stdin / stdout 是 remote helper 协议。
+#        显式 pushurl 与 host:path 写法吃不到改写，不经过这里（每日 check 报出）；本地路径不改写、不拦。
+# 三路   github.com          → connect 桥接：git-receive-pack 交给 sudo -n -u gitgator gitgator-serve receive github.com/<owner>/<repo>
+#        pass_hosts 命中      → 原样交还：https / http 交给 git-remote-https；ssh / git@ 在这里起 ssh 跑对方的 git-receive-pack
+#        其余 host           → 拒绝，提示加进放行名单
+#        refuse_remote_hosts：仓里同时有这些 host 的 remote 时拒推 GitHub（防手滑）
+# 判据   只读本文件所在目录（root 所有的 libexec）里的 conf 与 policy。这里是分流与防手滑，不是安全边界：
+#        硬边界是你的账号没有 GitHub 写凭据。
+# 自查   git-remote-gitgator --route <原地址>：在仓目录里只输出分流结果「<gateway|pass|refuse>\t<说明>」，不推送
+#        （bin/gitgator 列分流与 check 用它，和真推送同一判据）
+# =============================================================================
+set -u
+self="$0"
+[[ -L ${self} ]] && self="$(readlink "${self}")"
+here="${self%/*}" # 不 pwd -P：sudoers 按安装路径原样匹配
+# shellcheck source=/dev/null
+. "${here}/i18n.sh" || exit 1 # msg：文案在 i18n/<lang>，语言读同目录 policy/lang
+fail() { msg remote.fail.1 "$*" >&2; exit 1; }
+# shellcheck source=/dev/null
+. "${here}/conf" || fail "$(msg remote.main.1 "${here}")"
+lower() { tr '[:upper:]' '[:lower:]' <<< "$1"; }
+redact() { [[ $1 =~ ^([^/]*://)[^/@]*@(.*)$ ]] && printf '%s%s' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" || printf '%s' "$1"; } # 打印前去掉 userinfo
+sq() { # sq <串>：照 git 的 sq_quote 包单引号（' → '\''，! → '\!'），交给远端 shell
+  local s="$1" o='' c
+  while [[ -n ${s} ]]; do c="${s:0:1}" s="${s:1}"; case "${c}" in "'") o+="'\\''" ;; '!') o+="'\\!'" ;; *) o+="${c}" ;; esac; done
+  printf "'%s'" "${o}"
+}
+# ssh_argv：git 实际会用的 ssh 命令（GIT_SSH_COMMAND > core.sshCommand > ssh）切成 SSH_ARGV；一次推送只解析一次，
+# 放行校验（-G）与实际连接都直接 exec 这同一个 argv，不经 shell。只收空白分隔、不带引号与 shell 元字符的值。
+# SSH_SRC = 来源名：拒因只说来源，不回显值（值里可能带凭据）。返回 3 = 带引号或元字符，2 = 首个元素不是 ssh
+ssh_argv() {
+  local cmd
+  if [[ -n ${GIT_SSH_COMMAND:-} ]]; then cmd="${GIT_SSH_COMMAND}" SSH_SRC=GIT_SSH_COMMAND
+  elif cmd="$("${GG_GIT}" config --get core.sshCommand 2> /dev/null && echo x)" && [[ ${cmd} == *x ]]; then
+    cmd="${cmd%x}" cmd="${cmd%$'\n'}" SSH_SRC=core.sshCommand # 哨兵 x 保住值末尾的换行，只去掉 git 自己加的那一个
+  else cmd=ssh SSH_SRC="$(msg remote.ssh_argv.1)"; fi
+  [[ ${cmd} != *[\'\"\\\$\`\;\&\|\<\>\(\)\{\}]* && ${cmd} != *$'\n'* ]] || return 3
+  read -r -a SSH_ARGV <<< "${cmd}"
+  [[ ${#SSH_ARGV[@]} -gt 0 && ${SSH_ARGV[0]##*/} == ssh ]] || return 2
+}
+# ssh_dest：同一个 argv 加 -G（只解析配置、不连接）取实际连到的主机，Host 别名、HostName、命令里的 -F 都算进去；失败返回 1
+ssh_dest() {
+  local out
+  out="$("${SSH_ARGV[@]}" -G ${port:+-p "${port}"} -- "${userhost}" 2> /dev/null)" || return 1
+  out="$(sed -n 's/^hostname //p' <<< "${out}" | head -1)"
+  [[ -n ${out} ]] && lower "${out}"
+}
+
+# 拆地址：scheme · userhost（可带 user@）· host（小写、去端口）· port · path
+parse() {
+  local u="$1" rest hp hostport
+  case "${u}" in
+    https://* | http://* | ssh://*)
+      scheme="${u%%://*}" rest="${u#*://}"
+      hp="${rest%%/*}" path="${rest#*/}"
+      [[ ${rest} == */* ]] || path=''
+      hostport="${hp##*@}" port=''
+      [[ ${hostport} == *:* ]] && port="${hostport##*:}"
+      userhost="${hp%"${hostport}"}${hostport%%:*}"
+      ;;
+    *@*:*) # scp 写法 user@host:path
+      scheme=scp userhost="${u%%:*}" path="${u#*:}" port=''
+      ;;
+    *) return 1 ;;
+  esac
+  host="$(lower "${userhost#*@}")"
+  [[ -n ${host} ]]
+}
+
+# 分流判据（真推送与 --route 共用）：设 ROUTE=gateway|pass|refuse 与 INFO
+route() {
+  local p w h
+  parse "$1" || { ROUTE=refuse INFO="$(msg remote.route.1 "$(redact "$1")")"; return; }
+  if [[ ${host} == github.com ]]; then
+    p="${path#/}" p="${p%/}" p="${p%.git}"
+    [[ ${p} =~ ^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$ && ${p##*/} != . && ${p##*/} != .. ]] ||
+      { ROUTE=refuse INFO="$(msg remote.route.2 "$(redact "$1")")"; return; }
+    while IFS= read -r h; do
+      [[ -n ${h} ]] || continue
+      "${GG_GIT}" config --get-regexp '^remote\..*\.(url|pushurl)$' 2> /dev/null | grep -Fiq -e "${h}" &&
+        { ROUTE=refuse INFO="$(msg remote.route.3 "${h}")"; return; }
+    done < "${here}/policy/refuse_remote_hosts"
+    while IFS= read -r w; do
+      [[ $(lower "${w}") == "$(lower "${p%%/*}")" ]] && { ROUTE=gateway INFO="github.com/$(lower "${p}")"; return; }
+    done < "${here}/policy/owners"
+    ROUTE=refuse INFO="$(msg remote.route.4 "${p%%/*}")"
+    return
+  fi
+  while IFS= read -r w; do
+    # shellcheck disable=SC2053 # 放行名单是通配，右边故意不加引号
+    [[ -n ${w} && ${host} == ${w} ]] || continue
+    if [[ ${scheme} == ssh || ${scheme} == scp ]]; then # SSH 别名可能指到 GitHub：按实际目的地再判一次
+      ssh_argv
+      case $? in
+        0) ;;
+        3) ROUTE=refuse INFO="$(msg remote.route.5 "${SSH_SRC}" "${host}")"; return ;;
+        *) ROUTE=refuse INFO="$(msg remote.route.6 "${SSH_SRC}" "${host}")"; return ;;
+      esac
+      h="$(ssh_dest)" || { ROUTE=refuse INFO="$(msg remote.route.7 "${host}")"; return; }
+      [[ ${h} != github.com && ${h} != *.github.com ]] ||
+        { ROUTE=refuse INFO="$(msg remote.route.8 "${host}" "${h}")"; return; }
+    fi
+    ROUTE=pass INFO="$(msg remote.route.9 "${host}" "${w}")"
+    return
+  done < "${here}/policy/pass_hosts"
+  ROUTE=refuse INFO="$(msg remote.route.10 "${host}")"
+}
+
+if [[ ${1:-} == --route ]]; then
+  route "${2:-}"
+  printf '%s\t%s\n' "${ROUTE}" "${INFO}"
+  exit 0
+fi
+
+url="${2:-}"
+route "${url}"
+[[ ${ROUTE} == refuse ]] && fail "${INFO}"
+if [[ ${ROUTE} == pass && ${scheme} == http* ]]; then
+  exec "$("${GG_GIT}" --exec-path)/git-remote-https" "$1" "${url}"
+fi
+
+# connect：Git 发 capabilities，再发 connect git-receive-pack；回空行表示接通，之后 stdin / stdout 就是 pack 流
+while IFS= read -r line; do
+  case "${line}" in
+    capabilities) printf 'connect\n\n' ;;
+    'connect '*)
+      svc="${line#connect }"
+      if [[ ${ROUTE} == gateway ]]; then
+        [[ ${svc} == git-receive-pack ]] || fail "$(msg remote.main.2 "${svc}")"
+        printf '\n'
+        cd / || fail "$(msg remote.main.3)"
+        if [[ ${GG_SUDO} == 1 ]]; then exec /usr/bin/sudo -n -u gitgator "${here}/gitgator-serve" receive "${INFO}"; fi
+        exec "${here}/gitgator-serve" receive "${INFO}"
+      fi
+      # 放行 host 的 ssh：只接推送；照 Git 自己的写法起 ssh（scp 写法路径原样，ssh:// 写法是绝对路径，/~user 去掉前导 /）
+      [[ ${svc} == git-receive-pack ]] || fail "$(msg remote.main.4 "${svc}")"
+      p="${path}"
+      if [[ ${scheme} == ssh ]]; then p="/${path}"; [[ ${p} == /~* ]] && p="${p#/}"; fi
+      # shortcut: 只认 GIT_SSH_COMMAND 与 core.sshCommand，不认 GIT_SSH / GIT_SSH_VARIANT；有人用到再补
+      printf '\n'
+      exec "${SSH_ARGV[@]}" ${port:+-p "${port}"} "${userhost}" "${svc} $(sq "${p}")" # route 里放行校验用的同一个 argv
+      ;;
+    '') exit 0 ;;
+  esac
+done

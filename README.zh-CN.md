@@ -27,15 +27,21 @@ gitGator 换了个位置做检查：**写凭据不在你的账号里**。
 ## 怎么做到的
 
 ```
-你的账号（含 agent）                     系统用户 gitgator
-  git push origin  ──sudo 免密入口──▶   pre-receive：身份 → 密钥格式 → 关键字（公开仓）
-  （没有任何 GitHub 写凭据）              通过 → git push --atomic 到 GitHub（持有唯一的写 PAT）
-                                         GitHub 不收 → 整次推送失败
+任何 git push（任意 host）
+  → 全局 pushInsteadOf 改写成 gitgator::<地址>；你的 remote 一字不改
+  → git-remote-gitgator 按 host 分流：
+     github.com      → sudo 免密入口 → 系统用户 gitgator
+                       查可见性（GitHub API）→ 身份 → 密钥格式 → 关键字（公开仓）
+                       全过 → git push --atomic 到 GitHub（持有唯一的写 PAT）；任一不过 → 整次推送失败
+     pass_hosts      → 原样放行，用你原有的凭据
+     其他 host       → 拒绝，提示加进 pass_hosts
+git fetch / pull / clone → 用只读令牌直连 GitHub，网关不参与
 ```
 
-- 写 PAT 只存在 `/Users/gitgator`（权限 700）。你的账号的 gh、SSH 公钥、其他 PAT 在安装时全部撤掉。
+- 写 PAT 只存在 `/Users/gitgator`（权限 700）。安装时撤掉这台机器上的写权限（本机的 gh 登录、本机在 GitHub 上的 SSH 公钥、存在本机的写 PAT），再给你的账号每个 owner 签一枚只读令牌（fine-grained、Contents 只读、有效期 1 年，到期前 30 天每日 `check` 提醒续签），拉取照常。别的设备和 CI 上的凭据不动。
+- 以后新 clone 的仓不用做任何事：全局改写接住所有推送。
 - 网关代码和规则在 root 所有的 `/usr/local/libexec/gitgator`，你的账号改不了；改规则要 `sudo -k` 输密码，并核对清单哈希。
-- 客户端怎么折腾都没用：`--no-verify`、改 `core.hooksPath`、换 GUI，判决都在 gitgator 的进程里做。
+- 客户端怎么折腾都没用：`--no-verify`、改 `core.hooksPath`、换 GUI，判决都在 gitgator 的进程里做。agent 删掉改写规则或 helper，推 GitHub 照样因没有写凭据失败，每日 `check` 会报出来。
 - 网关缓存落后、GitHub 拒收、网络超时，都按 fail-closed 处理：不确定就不放行，也不误报成功。
 
 ## 拦什么
@@ -45,8 +51,11 @@ gitGator 换了个位置做检查：**写凭据不在你的账号里**。
 | 密钥格式：私钥、AWS、GitHub、OpenAI、Anthropic、Slack、Google | 拦 | 拦 |
 | 你的关键字表（子串或整词） | 拦 | 放行 |
 | 提交身份（author 与 committer 必须是你配置的身份） | 校验 | 校验 |
+| 目标仓 owner 不在你的 `owners` 里 | 拒绝 | 拒绝 |
 
-扫的是本次推送新增的全部对象：提交说明、作者、文件名、文件内容（含二进制和 Git LFS 实体）、附注 tag、ref 名。GitHub 上已有的内容不重复拦。仓是否私有，每次推送时实时问 GitHub。
+扫的是本次推送新增的全部对象：提交说明、作者、文件名、文件内容（含二进制和 Git LFS 实体）、附注 tag、ref 名。GitHub 上已有的内容不重复拦。
+
+仓是否私有，每次推送时实时问 GitHub API，不缓存：仓一转公开，下一次推送就全查。只有 API 明确返回 `"private": true` 才按私有；3 次请求都失败就按公开处理，拦截信息会写明。不做关键字白名单、不做可见性手动覆盖，唯一的例外是按仓、按路径登记的误报清单（`allow`）。
 
 ## 和别的方案比
 
@@ -59,28 +68,41 @@ gitGator 换了个位置做检查：**写凭据不在你的账号里**。
 | 同账号 agent 能绕过 | 不能 | 不能 | 能 |
 | 平台 | macOS 单机 | GitHub 服务端 | 任意 |
 
+## 支持的平台
+
+| 代码托管平台 | 状态 |
+| --- | --- |
+| GitHub（github.com） | 已支持 |
+| GitLab（gitlab.com 与自建） | 计划中 |
+| Gitee（码云） | 计划中 |
+| `install --init` 时选择平台 | 计划中 |
+
+每个平台都要 gitgator 用户单独持有写凭据、单独判断可见性，所以逐个平台加。还没接入网关的平台可以加进放行名单 `pass_hosts`，原样放行。
+
 ## 快速开始
 
 ```sh
 git clone https://github.com/cognirail/gitgator && cd gitgator
-bin/gitgator install --init   # 用你自己的账号跑；需要 root 的阶段它会调 sudo，届时输一次密码
+bin/gitgator install --init   # 用你自己的账号跑；需要 root 的步骤它自己调 sudo
 ```
 
-`--init` 先问你的 GitHub 登录名（owners 和提交身份默认由它推出），打开关键字表让你改，然后按顺序跑完整个安装，只在 root 阶段调 `sudo`。有三件事仍要你亲手做，这是故意的：粘贴新签的写 PAT、在浏览器里撤掉旧授权、确认要接入哪些仓。中途停了就再跑同一条命令，从断点续。
+`--init` 分七步，每次只问一件事：先选界面语言（中文或英文），再问 GitHub 登录名、owners 和提交身份；关键字表；GitHub 以外放行哪些 host；然后建网关、配写 PAT、把你的写权限换成只读令牌、开全局推送改写。只在需要 root 的步骤调 `sudo`。有三件事仍要你亲手做，这是故意的：签写 PAT、签只读令牌、在浏览器里撤掉本机的写凭据。中途停了就再跑同一条命令，从断点续。加 `--dry-run` 可以先看它会做的每个动作（打印「将执行：…」），不改任何东西。
 
-每个阶段也能单独跑，见 [docs/manual.md](docs/manual.md)。
+每一步的细节见 [docs/manual.md](docs/manual.md)。
 
 ## 代价
 
-- 每次推送多两次到 GitHub 的往返，实测约 6 秒。
-- 网关坏了，GitHub 仓全部推不出去（fail-closed）；`bin/gitgator uninstall` 可以完整回退。
-- 你的账号不再有可写的 gh：建仓、改设置、合 PR 走网页；读 API 用 `bin/gh-read`（只读 PAT）。
+- 每次推送多几次到 GitHub 的往返（刷新缓存、查可见性、转推）。
+- 网关坏了，GitHub 仓全部推不出去（fail-closed）；`sudo -k bin/gitgator uninstall` 一键还原 gitGator 加的全部东西，包括 macOS 用户 gitgator（`--dry-run` 先列出来）；安装时你撤掉的写授权要自己重新加。
+- 你的账号不再有可写的 gh：建仓、改设置、合 PR 走网页；拉取和读 API 用只读令牌（`bin/gh-read`）。
 - 只支持 macOS，依赖系统自带的 bash 3.2、CommandLineTools git、curl、perl，没有其他依赖。
 
 ## 文档
 
+运行时提示有中文和英文两套：`--init` 第一问选，或在 config 里写 `lang = zh|en`。
+
 - [docs/manual.md](docs/manual.md)：安装、日常、改规则、排障
-- [docs/design.md](docs/design.md)：威胁模型、架构、为什么这么设计
+- [docs/design.md](docs/design.md)：威胁模型、架构、为什么这么设计；已知边界见第 13 节
 
 ## 测试
 

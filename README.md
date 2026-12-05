@@ -27,15 +27,21 @@ gitGator moves the check somewhere else: **your account holds no GitHub write cr
 ## How it works
 
 ```
-Your account (incl. agents)                 System user "gitgator"
-  git push origin  ──passwordless sudo──▶   pre-receive: identity → secret patterns → keywords (public repos)
-  (no GitHub write credentials)               pass → git push --atomic to GitHub (holds the only write PAT)
-                                              GitHub rejects → the whole push fails
+Every git push (any host)
+  → global pushInsteadOf rewrites it to gitgator::<url>; your remotes stay unchanged
+  → git-remote-gitgator routes by host:
+     github.com      → passwordless sudo → system user "gitgator"
+                       checks visibility (GitHub API) → identity → secret patterns → keywords (public repos)
+                       all pass → git push --atomic to GitHub (holds the only write PAT); otherwise the whole push fails
+     pass_hosts      → passed through untouched, with your own credentials
+     any other host  → refused, with a hint to add it to pass_hosts
+git fetch / pull / clone → straight to GitHub with a read-only token; the gateway isn't involved
 ```
 
-- The write PAT lives only in `/Users/gitgator` (mode 700). Installation revokes your account's gh login, GitHub SSH keys and other write PATs.
+- The write PAT lives only in `/Users/gitgator` (mode 700). Installation removes write access from this machine — your local gh login, this machine's SSH key on GitHub, write PATs stored here — and gives your account one read-only token per owner (fine-grained, Contents read-only, valid for one year; the daily `check` reminds you 30 days before it expires), so pulls keep working. Credentials on your other devices and CI are left alone.
+- Repos you clone later need no setup: the global rewrite catches every push.
 - Gateway code and rules live in root-owned `/usr/local/libexec/gitgator`; your account can't change them. Changing rules needs `sudo -k` (password every time) and a manifest-hash check.
-- Nothing on the client side helps: `--no-verify`, a different `core.hooksPath`, a GUI client — the verdict is made inside the gitgator process.
+- Nothing on the client side helps: `--no-verify`, a different `core.hooksPath`, a GUI client — the verdict is made inside the gitgator process. If an agent deletes the rewrite rules or the helper, pushes to GitHub still fail for lack of credentials, and the daily `check` reports it.
 - Stale gateway cache, GitHub rejection, network timeouts all fail closed: when in doubt, nothing is forwarded and nothing is reported as success.
 
 ## What it blocks
@@ -45,8 +51,11 @@ Your account (incl. agents)                 System user "gitgator"
 | Secret patterns: private keys, AWS, GitHub, OpenAI, Anthropic, Slack, Google | block | block |
 | Your keyword list (substring or whole word) | block | allow |
 | Commit identity (author and committer must match your configured identity) | enforce | enforce |
+| Repo owner not in your `owners` list | refuse | refuse |
 
-It scans every object new in the push: commit messages, authors, file names, file contents (including binaries and Git LFS content), annotated tags and ref names. Content already on GitHub isn't flagged again. Repo visibility is checked live against GitHub on every push.
+It scans every object new in the push: commit messages, authors, file names, file contents (including binaries and Git LFS content), annotated tags and ref names. Content already on GitHub isn't flagged again.
+
+Visibility is asked of the GitHub API on every push, never cached: a repo turned public is fully checked on its next push. Only an explicit `"private": true` counts as private; if the API can't be reached after 3 tries, the repo is treated as public and the block message says so. There is no keyword whitelist and no visibility override — the only exception is a per-repo, per-path false-positive list (`allow`).
 
 ## Compared with
 
@@ -59,30 +68,41 @@ It scans every object new in the push: commit messages, authors, file names, fil
 | Bypassable by an agent in your account | no | no | yes |
 | Platform | single macOS machine | GitHub server side | any |
 
+## Platforms
+
+| Git host | Status |
+| --- | --- |
+| GitHub (github.com) | supported |
+| GitLab (gitlab.com and self-hosted) | planned |
+| Gitee | planned |
+| Choosing hosts during `install --init` | planned |
+
+Each host needs its own write credential held by the gitgator user and its own visibility check, so hosts are added one at a time. Hosts not yet behind the gateway can go in the pass list `pass_hosts` and are pushed to untouched.
+
 ## Quick start
 
 ```sh
 git clone https://github.com/cognirail/gitgator && cd gitgator
-bin/gitgator install --init   # run as yourself; it calls sudo for the root stages and asks for your password once
+bin/gitgator install --init   # run as yourself; it calls sudo itself where root is needed
 ```
 
-`--init` asks for your GitHub login (owners and commit identity default from it), opens the keyword list for you to edit, then runs the whole install in order, calling `sudo` only for the root stages. You still do three things by hand, on purpose: paste a new write PAT, revoke your old credentials in the browser, and confirm which repos to onboard. If it stops halfway, run the same command again; it resumes where it left off.
+`--init` walks through seven steps, one question at a time: first the interface language (Chinese or English), then your GitHub login, owners and commit identity; your keyword list; which non-GitHub hosts to pass through; then the gateway, the write PAT, swapping your write access for read-only tokens, and the global push rewrite. It calls `sudo` only where root is needed. You still do three things by hand, on purpose: issue the write PAT, issue the read-only tokens, and remove this machine's write credentials in the browser. If it stops halfway, run the same command again; it resumes where it left off. Add `--dry-run` to see every action it would take, printed as "will run", without changing anything.
 
-Each stage can also be run on its own; see [docs/manual.md](docs/manual.md).
+See [docs/manual.md](docs/manual.md) for the steps in detail.
 
 ## Costs
 
-- Two extra round trips to GitHub per push (snapshot + forward): about 6 seconds measured.
-- If the gateway breaks, nothing reaches GitHub (fail closed); `bin/gitgator uninstall` fully reverts.
-- Your account no longer has a writable gh: create repos, change settings and merge PRs on the web; read the API with `bin/gh-read` (read-only PAT).
+- A few extra round trips to GitHub per push (cache refresh, visibility, forward).
+- If the gateway breaks, nothing reaches GitHub (fail closed); `sudo -k bin/gitgator uninstall` reverts everything gitGator added, including the `gitgator` macOS user (`--dry-run` lists it first). Write access you removed during install is yours to restore.
+- Your account no longer has a writable gh: create repos, change settings and merge PRs on the web; pull and read the API with read-only tokens (`bin/gh-read`).
 - macOS only. Uses the system bash 3.2, CommandLineTools git, curl and perl; no other dependencies.
 
 ## Docs
 
-The docs and runtime messages are in Chinese for now.
+Runtime messages come in Chinese and English: pick one at the first `--init` question, or set `lang = zh|en` in the config. The docs are in Chinese for now.
 
 - [docs/manual.md](docs/manual.md): install, daily use, rule changes, troubleshooting
-- [docs/design.md](docs/design.md): threat model, architecture, design rationale
+- [docs/design.md](docs/design.md): threat model, architecture, design rationale; known limits are in section 13
 
 ## Tests
 

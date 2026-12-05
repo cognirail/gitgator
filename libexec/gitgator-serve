@@ -2,14 +2,20 @@
 # =============================================================================
 # gitgator-serve —— gitGator 网关的协议入口（以 gitgator 身份运行；你的账号经 sudoers 免密调用）
 #
-# 用法   gitgator-serve receive <网关仓路径>  |  gitgator-serve upload <网关仓路径>
-#        客户端 remote 配 receivepack / uploadpack = sudo -n -u gitgator <本文件> receive|upload，Git 自己追加仓路径。
-# 步骤   1 env -i 重进，只留固定 PATH / HOME
-#        2 仓路径必须精确等于 policy/registry 第一列
-#        3 预检：pre-receive、扫描器、policy 全在；conf 要求时校验执行链只有 root 可写；任一不满足 exit 1
-#        4 upload 时从 GitHub 刷新网关缓存；receive 不刷新（省一次往返），缓存落后由 pre-receive 的快照比对拒并提示 pull
-#        5 exec git receive-pack / upload-pack
-#        check 模式（无仓路径）：交给 gitgator-check，只输出布尔与计数
+# 用法   gitgator-serve receive|visibility github.com/<owner>/<repo>  |  gitgator-serve check
+#        git-remote-gitgator 用 connect 把 git-receive-pack 桥到这里；只管推送，拉取不经网关。
+# 步骤   1 env -i 重进，只留固定 PATH / HOME；模式只认白名单
+#        2 仓标识严格校验（target，所有带仓标识的模式共用）：参数个数精确；原始标识完整匹配
+#          github.com/<owner>/<repo>[.git]（长度限制含在正则里，.git 只剥一次），repo 不以 . 开头，
+#          owner 在 policy/owners（不分大小写）；缓存根与缓存仓路径都不能是链接、物理路径就是预期位置；
+#          不合格就拒，不建任何目录，报错只回显转义后的原值。规范化标识（小写 owner/repo）经 GITGATOR_SLUG
+#          传给 pre-receive，扫描器、allow、转推都用它
+#        3 首次见到就建缓存仓 repos/github.com/<owner>/<repo>.git（钉 core.hooksPath，HEAD 跟 GitHub 默认分支）
+#        4 预检：pre-receive、扫描器、policy 全在；hooksPath 钉住；conf 要求时校验执行链只有 root 可写；任一不满足 exit 1
+#        5 从 GitHub 刷新缓存（GitHub 是唯一事实源）；fork 仓再把上游分支拉到 refs/upstream/*（身份校验豁免这些提交），
+#          查不到上游就清空 refs/upstream/*（不豁免）；再 exec git receive-pack（refs/upstream 对客户端隐藏）
+#        check 模式：交给 gitgator-check，只输出布尔与计数
+#        visibility 模式：同一 target 校验后，交给扫描器 --visibility 用网关令牌问 GitHub API，输出 private / public / unknown
 # 信任   只信本文件所在目录（root 所有）里的 conf 与 policy；不读调用方任何环境变量。
 # =============================================================================
 set -u
@@ -17,47 +23,102 @@ here="$(cd "${0%/*}" && pwd -P)"
 if [[ ${GITGATOR_CLEAN:-} != 1 ]]; then
   cd / && exec /usr/bin/env -i GITGATOR_CLEAN=1 /bin/bash "${here}/${0##*/}" "$@"
 fi
-fail() { printf '\n[gitgator] 拒绝：%s\n\n' "$*" >&2; exit 1; }
+# 文案加载器也在执行链里：conf 要求时先跑执行链（它先核加载器、过了才加载），再 source；
+#   加载器没过（exit 2）时还没有可信的文案，拒因用固定双语句，其余不满足留到第 4 步按原文案拒
+# shellcheck source=/dev/null
+. "${here}/conf" || { printf '\n[gitgator] 读不到 / cannot read %s/conf\n\n' "${here}" >&2; exit 1; }
+chain=0
+if [[ ${GG_CHAIN_CHECK} == 1 ]]; then
+  /bin/bash "${here}/gitgator-chain" "${here}" > /dev/null
+  chain=$?
+  ((chain == 2)) && { printf '\n[gitgator] 执行链校验未过 / execution chain check failed (gitgator check)\n\n' >&2; exit 1; }
+fi
+# shellcheck source=/dev/null
+. "${here}/i18n.sh" || exit 1 # msg：文案在 i18n/<lang>，语言读同目录 policy/lang
+fail() { msg remote.fail.1 "$*" >&2; exit 1; }
+q() { printf '%q' "$1"; } # 回显外来值只用转义后的形式
 
 mode="${1:-}"
-repo="${2:-}"
-[[ ${mode} == receive || ${mode} == upload || ${mode} == check ]] || fail "未知模式 ${mode}"
-# shellcheck source=/dev/null
-. "${here}/conf" || fail "读不到 ${here}/conf"
+case "${mode}" in
+  check) (($# == 1)) || fail "$(msg serve.main.1)" ;;
+  receive | visibility) (($# == 2)) || fail "$(msg serve.main.2 "${mode}")" ;;
+  *) fail "$(msg serve.main.3 "$(q "${mode}")")" ;;
+esac
 export HOME="${GG_HOME}" PATH="${GG_PATH}" GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0
 git="${GG_GIT}"
 
 [[ ${mode} == check ]] && exec /bin/bash "${here}/gitgator-check" "${here}"
 
-# 2 仓路径白名单
-entry="$(awk -v p="${repo}" '$1 == p { print; exit }' "${here}/policy/registry")"
-[[ -n ${entry} ]] || fail "仓 ${repo} 未接入网关（gitgator add）"
-read -r _ slug fork <<< "${entry}"
-
-# 3 预检
-for f in hooks/pre-receive push-scan.pl gitgator-chain gitgator-check policy/keywords policy/allow policy/identity; do
-  [[ -s ${here}/${f} ]] || fail "网关部件缺失：${f}"
-done
-[[ -x ${here}/hooks/pre-receive ]] || fail "pre-receive 不可执行"
-[[ $("${git}" -C "${repo}" config --get core.hooksPath) == "${here}/hooks" ]] || fail "${repo} 的 core.hooksPath 未钉到 ${here}/hooks"
-if [[ ${GG_CHAIN_CHECK} == 1 ]]; then
-  /bin/bash "${here}/gitgator-chain" "${here}" > /dev/null || fail "执行链校验未过（跑 gitgator check 看明细）"
-fi
-
-# 4 刷新缓存：GitHub 是唯一事实源
-upstream="${GG_UPSTREAM_BASE}${slug}.git"
-refresh() {
-  "${git}" -C "${repo}" -c http.lowSpeedLimit=1 -c http.lowSpeedTime=15 fetch --quiet --prune --no-write-fetch-head \
-    "${upstream}" '+refs/heads/*:refs/heads/*' '+refs/tags/*:refs/tags/*' || return 1
-  if [[ ${fork} != - ]]; then
-    "${git}" -C "${repo}" -c http.lowSpeedLimit=1 -c http.lowSpeedTime=15 fetch --quiet --prune --no-write-fetch-head \
-      "${fork}" '+refs/heads/*:refs/upstream/*' || return 1
-  fi
+# 2 仓标识 → slug（小写 owner/repo）与 repo（缓存仓路径）
+target() {
+  local raw="$1" owner name base d
+  [[ ${raw} =~ ^github\.com/([A-Za-z0-9-]{1,39})/([A-Za-z0-9._-]{1,100})(\.git)?$ ]] || fail "$(msg serve.target.1 "$(q "${raw}")")"
+  owner="${BASH_REMATCH[1]}" name="${BASH_REMATCH[2]}"
+  [[ -n ${BASH_REMATCH[3]} ]] || name="${name%.git}" # 传输后缀只剥一次
+  [[ -n ${name} && ${name} != .* ]] || fail "$(msg serve.target.2 "$(q "${raw}")")"
+  grep -Fixq -e "${owner}" "${here}/policy/owners" || fail "$(msg remote.route.4 "$(q "${owner}")")"
+  slug="$(tr '[:upper:]' '[:lower:]' <<< "${owner}/${name}")"
+  for d in "${GG_HOME}" "${GG_HOME}/repos" "${GG_HOME}/repos/github.com"; do
+    [[ ! -L ${d} ]] || fail "$(msg serve.target.3 "${d}")"
+  done
+  [[ ${mode} == receive ]] || return 0 # visibility 只读：不建目录、不碰缓存仓
+  mkdir -p "${GG_HOME}/repos/github.com" && base="$(cd "${GG_HOME}/repos/github.com" && pwd -P)" || fail "$(msg serve.target.4)"
+  repo="${base}/${slug}.git"
+  for d in "${repo%/*}" "${repo}"; do # 已存在的部分不能是链接，物理路径就是预期位置（不能指到根外，也不能指到根内别的仓）
+    [[ -e ${d} || -L ${d} ]] || continue
+    [[ ! -L ${d} && $(cd "${d}" 2> /dev/null && pwd -P) == "${d}" ]] || fail "$(msg serve.target.5 "$(q "${raw}")")"
+  done
 }
-if [[ ${mode} == upload ]]; then
-  refresh < /dev/null >&2 || printf '[gitgator] 警告：从 GitHub 刷新缓存失败，拉到的可能不是最新\n' >&2
+target "${2:-}"
+# 与推送时同一个判断（扫描器里的 github_visibility），不另写一份；扫描器另有一道 owner/repo 校验
+[[ ${mode} == visibility ]] && exec /usr/bin/perl "${here}/push-scan.pl" --visibility "${GG_CURL}" "${GG_HOME}/.gh-auth-header" "${slug}"
+upstream="${GG_UPSTREAM_BASE}${slug}.git"
+
+# 3 首次见到就建缓存仓
+if [[ ! -d ${repo} ]]; then
+  mkdir -p "${repo%/*}" &&
+    "${git}" init --quiet --bare "${repo}" &&
+    "${git}" -C "${repo}" config core.hooksPath "${here}/hooks" || fail "$(msg serve.main.4 "${slug}")"
+  head="$("${git}" ls-remote --symref "${upstream}" HEAD < /dev/null 2> /dev/null | awk '/^ref:/ { print $2; exit }')"
+  [[ -z ${head} ]] || "${git}" -C "${repo}" symbolic-ref HEAD "${head}" || fail "$(msg serve.main.5)"
 fi
 
-# 5 交给 git
-[[ ${mode} == receive ]] && exec "${git}" receive-pack "${repo}"
-exec "${git}" upload-pack "${repo}"
+# 4 预检
+for f in hooks/pre-receive push-scan.pl gitgator-chain gitgator-check policy/keywords policy/allow policy/identity policy/owners; do
+  [[ -s ${here}/${f} ]] || fail "$(msg serve.main.6 "${f}")"
+done
+[[ -x ${here}/hooks/pre-receive ]] || fail "$(msg serve.main.7)"
+[[ $("${git}" -C "${repo}" config --get core.hooksPath) == "${here}/hooks" ]] || fail "$(msg serve.main.8 "${repo}" "${here}")"
+((chain == 0)) || fail "$(msg serve.main.9)"
+
+# 5 刷新缓存后交给 git：receive-pack 向客户端通告的就是 GitHub 当前的 refs
+net=(-c http.lowSpeedLimit=1 -c http.lowSpeedTime=15)
+"${git}" -C "${repo}" "${net[@]}" fetch --quiet --prune --no-write-fetch-head \
+  "${upstream}" '+refs/heads/*:refs/heads/*' '+refs/tags/*:refs/tags/*' < /dev/null >&2 ||
+  fail "$(msg serve.main.10 "${slug}")"
+# fork：上游以 GitHub API 为准（网关令牌）；只信 curl 成功且 HTTP 200 的应答，否则或不是 fork 就清空 refs/upstream/*，不豁免
+clear_upstream() { # 先单独列出要删的 refs/upstream/*、核退出码，再删：列失败不能被当成「没有可删的」
+  local dels
+  dels="$("${git}" -C "${repo}" for-each-ref --format='delete %(refname)' refs/upstream/)" || return 1
+  [[ -z ${dels} ]] || "${git}" -C "${repo}" update-ref --stdin <<< "${dels}"
+}
+clear_upstream || fail "$(msg serve.main.11 "${slug}")"
+auth=()
+[[ -f ${GG_HOME}/.gh-auth-header ]] && auth=(-H "@${GG_HOME}/.gh-auth-header")
+parent=''
+resp="$("${GG_CURL}" -sS --max-time 20 ${auth[@]+"${auth[@]}"} -H 'Accept: application/vnd.github+json' -w '\n%{http_code}' \
+  "https://api.github.com/repos/${slug}" 2> /dev/null < /dev/null)" && code="${resp##*$'\n'}" || code=000
+if [[ ${code} == 200 ]]; then
+  parent="$(printf '%s' "${resp%$'\n'*}" |
+    /usr/bin/perl -MJSON::PP -0e 'my $j = eval { decode_json(<STDIN>) } or exit; print $j->{parent}{full_name} if $j->{fork} && ref $j->{parent} eq "HASH"')"
+else
+  msg serve.main.12 "${slug}" "${code}" >&2
+fi
+if [[ ${parent} =~ ^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$ ]]; then
+  "${git}" -C "${repo}" "${net[@]}" fetch --quiet --no-tags --no-write-fetch-head \
+    "${GG_UPSTREAM_BASE}${parent}.git" '+refs/heads/*:refs/upstream/*' < /dev/null >&2 ||
+    { clear_upstream ||
+        fail "$(msg serve.main.13 "${parent}" "${slug}")"
+      msg serve.main.14 "${parent}" >&2; }
+fi
+GITGATOR_SLUG="${slug}" exec "${git}" -c receive.hideRefs=refs/upstream receive-pack "${repo}"
