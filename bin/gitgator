@@ -504,6 +504,7 @@ cmd_update() {
   d="/tmp/gitgator-stage.$$"
   stage_files "${c}" "${d}"
   h="$(manifest_hash "${d}")"
+  rm -rf "/tmp/gitgator-stage.${h}" # 同一版本重跑 update 时目标已存在，mv 会把新目录嵌进旧目录里
   mv "${d}" "/tmp/gitgator-stage.${h}"
   diff -ru -x conf -x registry "${LIB}" "/tmp/gitgator-stage.${h}" >&2 || true
   say "以上是 ${c} 与已装版本的差异。确认后执行：sudo -k bin/gitgator activate ${h}"

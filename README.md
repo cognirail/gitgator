@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/assets/gitgator.png" alt="gitGator mascot: an alligator gatekeeper reading a push" width="160">
+
 # gitGator
 
 English · [中文](README.zh-CN.md)

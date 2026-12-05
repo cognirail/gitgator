@@ -185,6 +185,10 @@ ln -s "${T}/evil" "/tmp/gitgator-stage.${h}/hooks/post-receive"
 out="$("${cli}" activate "${h}" 2>&1)" && ko "暂存区加链接后仍激活" || { grep -q '链接或特殊文件' <<< "${out}" && ok "暂存区加链接（哈希不覆盖）：拒绝激活" || ko "链接拒因不对：${out}"; }
 expect "libexec 里没有被塞进的 hook" test ! -e "${T}/libexec/hooks/post-receive" -a ! -L "${T}/libexec/hooks/post-receive"
 rm -rf "/tmp/gitgator-stage.${h}"
+"${cli}" update WORKTREE > /dev/null 2>&1
+h="$("${cli}" update WORKTREE 2>&1 | sed -n 's/.*activate \([0-9a-f]*\)$/\1/p')"
+expect "同一版本重跑 update：暂存区里没有嵌套的上一次目录" test -z "$(find "/tmp/gitgator-stage.${h}" -mindepth 1 -maxdepth 1 -name 'gitgator-stage.*')"
+"${cli}" activate "${h}" > /dev/null 2>&1 && ok "重跑 update 后的哈希能激活" || ko "重跑 update 后激活失败"
 
 echo "== 执行链校验（本机真实系统路径）"
 mkdir -p "${T}/chainlib/hooks" "${T}/chainlib/policy"

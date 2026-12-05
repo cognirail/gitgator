@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/assets/gitgator.png" alt="gitGator 吉祥物：一只守门的鳄鱼在审一次推送" width="160">
+
 # gitGator
 
 [English](README.md) · 中文
