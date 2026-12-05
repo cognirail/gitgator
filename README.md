@@ -90,7 +90,7 @@ bin/gitgator install --init   # run as yourself; it calls sudo itself where root
 
 See [docs/manual.md](docs/manual.md) for the steps in detail.
 
-After install, `bin/gitgator doctor` is the self-check (`--fix` offers to repair what it can, asking first), and `bin/gitgator log` shows recent pushes from two desensitized logs: the gateway's `/var/log/gitgator/push.jsonl` and the routing log `~/.local/state/gitgator/route.jsonl`.
+After install, `bin/gitgator doctor` is the self-check (`--fix` offers to repair what it can, asking first), and `bin/gitgator log` shows recent pushes from two desensitized logs: the gateway's `/var/log/gitgator/push.jsonl` and the routing log `~/.local/state/gitgator/route.jsonl`. When the gateway blocks a false positive in file content, the rejection prints a ready-to-run `bin/gitgator allow add …`; it records the exception and runs `update`, then you `activate`.
 
 ## Costs
 

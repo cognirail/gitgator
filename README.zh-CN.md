@@ -90,7 +90,7 @@ bin/gitgator install --init   # 用你自己的账号跑；需要 root 的步骤
 
 每一步的细节见 [docs/manual.md](docs/manual.md)。
 
-装完后 `bin/gitgator doctor` 做自检（加 `--fix` 逐项问过后修能自动修的），`bin/gitgator log` 看最近的推送，来自两份脱敏日志：网关的 `/var/log/gitgator/push.jsonl` 和分流日志 `~/.local/state/gitgator/route.jsonl`。
+装完后 `bin/gitgator doctor` 做自检（加 `--fix` 逐项问过后修能自动修的），`bin/gitgator log` 看最近的推送，来自两份脱敏日志：网关的 `/var/log/gitgator/push.jsonl` 和分流日志 `~/.local/state/gitgator/route.jsonl`。网关拦下文件内容里的误报时，拒绝输出直接给出可执行的 `bin/gitgator allow add …`：它登记放行并跑 `update`，再由你 `activate`。
 
 ## 代价
 

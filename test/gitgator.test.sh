@@ -66,6 +66,7 @@ pass=0 fail=0
 ok() { pass=$((pass + 1)); echo "PASS: $1"; }
 ko() { fail=$((fail + 1)); echo "FAIL: $1"; }
 expect() { local name="$1"; shift; if "$@"; then ok "${name}"; else ko "${name}"; fi; }
+not() { ! "$@" > /dev/null 2>&1; } # not <命令…>：命令失败为真，吞掉输出
 
 # 假 GitHub API：带网关令牌头（-H @<家目录>/.gh-auth-header）时，canary 不带 -public 的与 priv- 开头的回 private:true；
 # flaky- 开头的超时；其余 private:false。不带令牌头的私有仓回 404。
@@ -527,6 +528,32 @@ out="$(send "${c}" HEAD:refs/heads/main 2>&1)" && ko "服务端认了行内 push
 "${GIT}" -C "${c}" reset --quiet --hard HEAD~1
 commit "${c}" b.txt bad "mallory <mallory@example.com>"
 out="$(send "${c}" HEAD:refs/heads/main 2>&1)" && ko "错误身份被放行" || { grep -q 'author / committer' <<< "${out}" && ok "错误身份被拒并给修正命令" || ko "拒因不对：${out}"; }
+"${GIT}" -C "${c}" reset --quiet --hard HEAD~1
+
+echo "== allow：拦截输出给可复制的 allow add；登记、去重、校验；activate 后只放过那个路径"
+commit "${c}" "${kw}.txt" clean
+out="$(send "${c}" HEAD:refs/heads/main 2>&1)" && ko "文件名带关键字被放行" || { grep -qF -- "$(M scan.allow_hint_none)" <<< "${out}" && ! grep -q 'allow add' <<< "${out}" && ok "只命中文件名与提交说明：说明 allow 放不了，不给命令" || ko "文件名命中的提示不对：${out}"; }
+"${GIT}" -C "${c}" reset --quiet --hard HEAD~1
+mkdir -p "${c}/fixtures" && commit "${c}" fixtures/kw.txt "${kw}"
+out="$(send "${c}" HEAD:refs/heads/main 2>&1)" && ko "fixtures 关键字被放行" || true
+cmd="$(sed -n 's/^remote: *\(bin\/gitgator allow add .*\)$/\1/p; s/^ *\(bin\/gitgator allow add .*\)$/\1/p' <<< "${out}" | sed "s/[[:space:]]*\$//" | head -1)"
+[[ ${cmd} == "bin/gitgator allow add github.com/alice/pub-repo fixtures/kw.txt kw:${kw}" ]] && ok "拦截输出给出可复制的 allow add 命令" || ko "allow add 命令不对：${cmd:-（无）}｜${out}"
+expect "仓不是 github.com/<owner>/<repo> 拒" not "${cli}" allow add alice/pub-repo fixtures/kw.txt "kw:${kw}"
+expect "路径含空白拒" not "${cli}" allow add github.com/alice/pub-repo "a b" "kw:${kw}"
+expect "规则不是 kw: / secret: 拒" not "${cli}" allow add github.com/alice/pub-repo fixtures/kw.txt "${kw}"
+expect "格式不对时 allow 文件不变" test -z "$(grep -F 'fixtures/kw.txt' "${T}/config/allow")"
+out="$("${cli}" ${cmd#bin/gitgator } -m "测试夹具" 2>&1)"
+grep -qF -- "$(M gg.cmd_allow.10 "github.com/alice/pub-repo fixtures/kw.txt kw:${kw}" "${T}/config/allow")" <<< "${out}" && grep -q 'activate [0-9a-f]*$' <<< "${out}" &&
+  ok "allow add：登记并跑 update，给出 activate 命令" || ko "allow add 输出不对：${out}"
+expect "说明写成带日期的注释，紧挨在条目上一行" test "$(grep -B1 -F 'fixtures/kw.txt' "${T}/config/allow" | head -1)" = "# $(date +%F) 测试夹具"
+out="$("${cli}" allow add GitHub.com/Alice/pub-repo fixtures/kw.txt "kw:${kw}" 2>&1)"
+expect "同一条（仓名大小写不同）不重复登记" test "$(grep -cF 'fixtures/kw.txt' "${T}/config/allow")" = 1
+expect "allow 列出：未 activate 的标待 activate" grep -qF -- "$(M gg.cmd_allow.9 "github.com/alice/pub-repo fixtures/kw.txt kw:${kw}")" <<< "$("${cli}" allow 2>&1)"
+h="$("${cli}" update WORKTREE 2>&1 | sed -n 's/.*activate \([0-9a-f]*\)$/\1/p')" && "${cli}" activate "${h}" > /dev/null 2>&1
+expect "activate 后 allow 列出：已生效" grep -qF -- "$(M gg.cmd_allow.8 "github.com/alice/pub-repo fixtures/kw.txt kw:${kw}")" <<< "$("${cli}" allow 2>&1)"
+expect "activate 后该路径的关键字放行" send "${c}" HEAD:refs/heads/main
+commit "${c}" kw3.txt "other ${kw}" # 换一行内容：目的地已有的原样行不报
+out="$(send "${c}" HEAD:refs/heads/main 2>&1)" && ko "放行范围外的路径也被放行" || ok "别的路径照拦"
 "${GIT}" -C "${c}" reset --quiet --hard HEAD~1
 
 echo "== 私有仓：关键字豁免、密钥照拦"

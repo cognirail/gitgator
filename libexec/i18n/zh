@@ -441,7 +441,7 @@ gg.status.checked=已核
 gg.status.failed=失败
 gg.status.kept=保留
 gg.status.skipped=跳过
-gg.usage=gitgator —— 推往 GitHub 的必经网关：部署、接入、自检、轮换、卸载。设计：docs/design.md · 手册：docs/manual.md\n\n子命令（root 的都写成 sudo -k bin/gitgator <子命令>：每次要密码、不留缓存）\n  install --init         user  一键：缺配置先问好，再按顺序跑完第 4–7 步与 read-token、两次 probe；中断后重跑从断点续\n  install [4|5|6|7]      root  4 建网关 · 5 网关写令牌与 canary · 6 撤写留读 · 7 开全局改写；按状态文件续跑，带数字只跑该步\n  install … --dry-run    user  预演：读真实现状、走同一套判断，每个写动作只打「将执行：…」（真跑打「已执行：…」，逐行对得上）；\n                               不写文件、不 sudo、不改 gitconfig、不调 GitHub 写接口；要已有 config\n  update [<rev>]         user  导出本仓该版本的网关文件 + 你的 policy 到 /tmp，显示与已装版本的差异和清单哈希\n  activate <哈希>        root  重算暂存区哈希，等于确认值才替换 libexec\n  doctor [--fix]         user  自检：执行链、写令牌、待吊销、全局改写与 helper、只读令牌、本机直写、绕过改写的推送地址；\n                               --fix 逐项确认后修能自动修的（改写与 helper、canary、只读令牌）\n  log [条数]             user  推送日志：网关的与 helper 的合并，按时间倒序，默认最近 20 条（脱敏：不含令牌、命中原文、关键词、邮箱）\n  visibility [owner/repo] user  只读：经网关问 GitHub API，输出推送时按私有 / 公开 / 未能确认（按公开）哪种处理；不带参数取当前目录 origin\n  rotate                root  读入新写 PAT，用私有 canary 验证后替换；旧 PAT 进待吊销区\n  read-token             user  每个 owner 签一枚只读令牌存 Keychain，配 credential helper 与 SSH 拉取改走 HTTPS，过发放门\n  probe <allow|deny>     user  你的账号直写 GitHub 三条路径的正控 / 负验收（deny 另验只读令牌能读、网关能写）\n  uninstall [--dry-run] [--purge]\n                         root  一键恢复：逐项认归属再删（gitconfig 键、Keychain 只读令牌、网关凭据与缓存、sudoers、helper 链接、\n                               libexec、用户 gitgator），失败的记下接着做，最后列清单；--dry-run 只列不做、不要 root；--purge 连 ~/.config/gitgator 删
+gg.usage=gitgator —— 推往 GitHub 的必经网关：部署、接入、自检、轮换、卸载。设计：docs/design.md · 手册：docs/manual.md\n\n子命令（root 的都写成 sudo -k bin/gitgator <子命令>：每次要密码、不留缓存）\n  install --init         user  一键：缺配置先问好，再按顺序跑完第 4–7 步与 read-token、两次 probe；中断后重跑从断点续\n  install [4|5|6|7]      root  4 建网关 · 5 网关写令牌与 canary · 6 撤写留读 · 7 开全局改写；按状态文件续跑，带数字只跑该步\n  install … --dry-run    user  预演：读真实现状、走同一套判断，每个写动作只打「将执行：…」（真跑打「已执行：…」，逐行对得上）；\n                               不写文件、不 sudo、不改 gitconfig、不调 GitHub 写接口；要已有 config\n  update [<rev>]         user  导出本仓该版本的网关文件 + 你的 policy 到 /tmp，显示与已装版本的差异和清单哈希\n  activate <哈希>        root  重算暂存区哈希，等于确认值才替换 libexec\n  doctor [--fix]         user  自检：执行链、写令牌、待吊销、全局改写与 helper、只读令牌、本机直写、绕过改写的推送地址；\n                               --fix 逐项确认后修能自动修的（改写与 helper、canary、只读令牌）\n  log [条数]             user  推送日志：网关的与 helper 的合并，按时间倒序，默认最近 20 条（脱敏：不含令牌、命中原文、关键词、邮箱）\n  allow [add <仓> <路径通配> <规则> [-m 说明]]\n                         user  误报放行：不带参数列出各条是否已生效；add 校验后登记进 ~/.config/gitgator/allow 并跑 update\n  visibility [owner/repo] user  只读：经网关问 GitHub API，输出推送时按私有 / 公开 / 未能确认（按公开）哪种处理；不带参数取当前目录 origin\n  rotate                root  读入新写 PAT，用私有 canary 验证后替换；旧 PAT 进待吊销区\n  read-token             user  每个 owner 签一枚只读令牌存 Keychain，配 credential helper 与 SSH 拉取改走 HTTPS，过发放门\n  probe <allow|deny>     user  你的账号直写 GitHub 三条路径的正控 / 负验收（deny 另验只读令牌能读、网关能写）\n  uninstall [--dry-run] [--purge]\n                         root  一键恢复：逐项认归属再删（gitconfig 键、Keychain 只读令牌、网关凭据与缓存、sudoers、helper 链接、\n                               libexec、用户 gitgator），失败的记下接着做，最后列清单；--dry-run 只列不做、不要 root；--purge 连 ~/.config/gitgator 删
 chain.missing=缺失 %s
 chain.unreadable=读不到 %s
 chain.writable=可被非 root 改写 %s（uid=%s gid=%s mode=%s，来自 %s）
@@ -475,5 +475,16 @@ scan.object_missing=对象 %s 缺失
 scan.lfs_unreadable=本地没有 LFS 对象 %s，无法检查
 scan.summary=拦截：推往 %s 的内容命中 %s 处敏感规则
 scan.more=…另有 %s 处
-scan.allow_hint_server=确认是误报：在 ~/.config/gitgator/allow 登记后 bin/gitgator update + activate，或改内容后重推
+scan.allow_hint_server=确认是误报：在你的仓里跑下面的命令登记（会显示差异并给出 activate 命令），或改内容后重推
+scan.allow_hint_none=命中在提交说明、文件名或 ref 名里，allow 放不了：改掉后重推
 scan.allow_hint_client=确认是误报：GITGATOR_SCAN_ALLOW=<规则>[,<规则>] git push ...（只放过点名的规则）
+gg.cmd_allow.1=用法：bin/gitgator allow · bin/gitgator allow add github.com/<owner>/<repo> <路径通配> <规则通配> [-m 说明]
+gg.cmd_allow.2=仓要写成 github.com/<owner>/<repo>：%s
+gg.cmd_allow.3=路径通配不能为空、不能含空白或 #：%s
+gg.cmd_allow.4=规则要写成 kw:<词或通配> 或 secret:<规则名或通配>（见拦截输出）：%s
+gg.cmd_allow.5=已有这一条，不重复登记：%s
+gg.cmd_allow.6=写不了 %s
+gg.cmd_allow.7=%s 里没有放行条目
+gg.cmd_allow.8=已生效  %s
+gg.cmd_allow.9=待 activate  %s
+gg.cmd_allow.10=已登记：%s（%s）。下面是 update 的结果

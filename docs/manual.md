@@ -123,6 +123,8 @@ helper 和网关只读 root 所有的 `/usr/local/libexec/gitgator`，改 `~/.co
 
 升级 gitGator 本身（`git pull` 本仓后）也走这三步。
 
+放行误报不用手改文件：网关拦下文件内容的命中时，拒绝输出里直接给出 `bin/gitgator allow add github.com/<owner>/<repo> <路径> <规则>`（每个文件每条规则一条，最多 5 条）。在本仓里照抄执行（可加 `-m 说明`，写成带日期的注释），它校验格式、已有同一条就不重复登记，写进 `~/.config/gitgator/allow` 后接着跑第 2 步，最后照提示 activate。`bin/gitgator allow` 列出每条是已生效还是待 activate。命中在提交说明、文件名或 ref 名里的放不了，拒绝输出会写明，只能改掉后重推。
+
 ## 5. 命令
 
 | 命令 | 谁跑 | 做什么 |
@@ -132,6 +134,7 @@ helper 和网关只读 root 所有的 `/usr/local/libexec/gitgator`，改 `~/.co
 | `bin/gitgator update` → `sudo -k bin/gitgator activate <哈希>` | 你 | 改规则或升级（§4.3） |
 | `bin/gitgator doctor [--fix]` | 每日调度 / 你 | 自检（§6）；`--fix` 逐项问过后修能自动修的 |
 | `bin/gitgator log [N]` | 你 | 两份推送日志合并，按时间倒序打印最近 N 条，默认 20（§2） |
+| `bin/gitgator allow [add <仓> <路径通配> <规则> [-m 说明]]` | 你 | 误报放行：不带参数列出各条是否已生效；add 校验后登记并跑 update（§4.3） |
 | `bin/gitgator visibility [owner/repo]` | 你 | 只读：经网关问 GitHub API，输出推送时按私有 / 公开 / 未能确认（按公开）哪种处理；不带参数取当前目录的 origin |
 | `sudo -k bin/gitgator rotate` | 你 | 换网关写令牌，用私有 canary 验证后替换；旧令牌进待吊销区，到网页删掉后 `doctor` 核到 401 才清 |
 | `bin/gitgator read-token` | 你 | 每个 owner 签 / 续签只读令牌，过发放门（读私有 canary 200、写被拒；有效期不限，有到期日就要没过期） |

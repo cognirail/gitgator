@@ -11,6 +11,8 @@
 #   activate <哈希>        root  重算暂存区哈希，等于确认值才替换 libexec
 #   doctor [--fix]         user  自检：执行链、写令牌、待吊销、全局改写与 helper、只读令牌、本机直写、绕过改写的推送地址；--fix 逐项确认后修能自动修的
 #   log [条数]             user  推送日志：网关的与 helper 的合并，按时间倒序（脱敏，不含令牌、命中原文、关键词、邮箱）
+#   allow [add <仓> <路径通配> <规则通配> [-m 说明]]
+#                          user  误报放行：列出各条是否已生效；add 校验后登记进 allow 再跑 update，activate 由你跑
 #   visibility [owner/repo] user  只读：经网关问 GitHub API，输出推送时按私有 / 公开 / 未能确认（按公开）哪种处理；不带参数取当前目录 origin
 #   rotate                root  读入新写 PAT，用私有 canary 验证后替换；旧 PAT 进待吊销区
 #   read-token             user  每个 owner 签一枚只读令牌存 Keychain，配 credential helper 与 SSH 拉取改走 HTTPS，过发放门
@@ -1049,6 +1051,33 @@ cmd_doctor() { # doctor [--fix]：先全量检测；--fix 对能自动修的项�
   "$0" doctor
 }
 
+# ---- allow：误报放行登记到 ~/.config/gitgator/allow，再走 update；activate 要 root，由你跑 ----
+allow_rows() { awk '!/^[[:space:]]*#/ && NF == 3 { print tolower($1) " " $2 " " $3 }' "$1" 2> /dev/null; } # 规范化：仓名不分大小写（扫描器同样按 lc 比）
+cmd_allow() { # allow · allow add <仓> <路径通配> <规则通配> [-m 说明]
+  local f="${CONF_DIR}/allow" row line
+  if [[ -z ${1:-} ]]; then
+    allow_rows "${f}" | grep -q . || { say "$(msg gg.cmd_allow.7 "${f}")"; return; }
+    while IFS= read -r row; do
+      allow_rows "${LIB}/policy/allow" | grep -Fxq -- "${row}" && echo "$(msg gg.cmd_allow.8 "${row}")" || echo "$(msg gg.cmd_allow.9 "${row}")"
+    done < <(allow_rows "${f}")
+    return
+  fi
+  [[ $1 == add ]] && { (( $# == 4 )) || [[ $# == 6 && $5 == -m ]]; } || die "$(msg gg.cmd_allow.1)"
+  [[ $2 =~ ^github\.com/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || die "$(msg gg.cmd_allow.2 "$2")"
+  [[ $3 =~ ^[^[:space:]#]+$ ]] || die "$(msg gg.cmd_allow.3 "$3")"
+  [[ $4 =~ ^(kw|secret):[^[:space:]]+$ ]] || die "$(msg gg.cmd_allow.4 "$4")"
+  [[ ${6:-} != *$'\n'* ]] || die "$(msg gg.cmd_allow.1)"
+  line="$2 $3 $4"
+  if allow_rows "${f}" | grep -Fxq -- "$(tr '[:upper:]' '[:lower:]' <<< "$2") $3 $4"; then
+    say "$(msg gg.cmd_allow.5 "${line}")"
+  else
+    [[ ! -s ${f} || -z $(tail -c1 "${f}") ]] || echo >> "${f}"
+    { [[ -z ${6:-} ]] || echo "# $(date +%F) $6"; echo "${line}"; } >> "${f}" || die "$(msg gg.cmd_allow.6 "${f}")"
+    say "$(msg gg.cmd_allow.10 "${line}" "${f}")"
+  fi
+  cmd_update
+}
+
 # ---- log：推送日志（网关写的与 helper 写的，合并按时间倒序）----
 log_lines() { # log_lines <文件> [天数]：文件与轮转出的 .1 里的行；给天数只要这些天内的（ts 是本地时间 ISO 串，按字典序比）
   local f="$1" since=''
@@ -1648,13 +1677,14 @@ if [[ ${CMD} == install ]]; then # --dry-run 可以写在 install 后面任何�
   for a in "$@"; do if [[ ${a} == --dry-run ]]; then DRY=1; else args+=("${a}"); fi; done
   set -- ${args[@]+"${args[@]}"}
 fi
-case "${CMD} ${1:-}" in "install --init") ;; install* | update* | rotate* | read-token* | probe* | doctor* | log*) load_config ;; esac
+case "${CMD} ${1:-}" in "install --init") ;; install* | update* | rotate* | read-token* | probe* | doctor* | log* | allow*) load_config ;; esac
 case "${CMD}" in
   install) cmd_install "$@" ;;
   update) cmd_update "$@" ;;
   activate) cmd_activate "$@" ;;
   doctor) cmd_doctor "$@" ;;
   log) cmd_log "$@" ;;
+  allow) cmd_allow "$@" ;;
   visibility) cmd_visibility "$@" ;;
   rotate) cmd_rotate ;;
   uninstall) cmd_uninstall "$@" ;;

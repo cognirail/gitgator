@@ -203,6 +203,7 @@ sub mask {
 # scan_text(位置, 文本, 是否认行内放行标记, 目的地旧版本的行集)：标记只对文件内容生效，树里的文件名、ref 名、提交说明不认；
 # 旧版本里原样已有的行不报（已在目的地上，拦了也收不回）
 my @log_hits;
+my (@suggest, %suggested); # 服务端拦截时给可复制的 allow add：只对文件内容（allow 只放文件内容），路径含空白的写不进 allow，不给
 sub scan_text {
   my ($where, $text, $marker_ok, $old, $path) = @_;
   # allow 清单同行内标记：只认文件内容，按文件路径匹配
@@ -217,6 +218,7 @@ sub scan_text {
       next unless $l =~ $rules{$rule};
       push @hits, mask("$where:$line  $rule  $&");
       push @log_hits, ($rule =~ /^kw:/ ? 'keyword' : $rule) . " $where:$line"; # 推送日志：关键词只记类别，不记词与命中原文
+      push @suggest, "$path $rule" if $server && $marker_ok && defined $path && $path !~ /\s/ && !$suggested{"$path $rule"}++;
     }
   }
 }
@@ -355,5 +357,14 @@ my $n = @hits;
 print STDERR "\n[push-scan] " . msg(q{scan.summary}, mask($repo_id), $n) . "\n  $VIS_NOTE{$vis}\n";
 print STDERR "  $_\n" for @hits[0 .. ($n > $MAX_REPORT ? $MAX_REPORT - 1 : $n - 1)];
 print STDERR "  " . msg(q{scan.more}, $n - $MAX_REPORT) . "\n" if $n > $MAX_REPORT;
-print STDERR "\n  " . msg($server ? q{scan.allow_hint_server} : q{scan.allow_hint_client}) . "\n\n";
+if (!$server) {
+  print STDERR "\n  " . msg(q{scan.allow_hint_client}) . "\n\n";
+} elsif (@suggest) {
+  print STDERR "\n  " . msg(q{scan.allow_hint_server}) . "\n";
+  print STDERR mask("    bin/gitgator allow add $repo_id $_") . "\n" for @suggest[0 .. ($#suggest > 4 ? 4 : $#suggest)];
+  print STDERR "  " . msg(q{scan.more}, @suggest - 5) . "\n" if @suggest > 5;
+  print STDERR "\n";
+} else {
+  print STDERR "\n  " . msg(q{scan.allow_hint_none}) . "\n\n";
+}
 exit 1;
