@@ -303,7 +303,7 @@ out="$(printf 'github_pat_ro-beta-org\n' | "${cli}" read-token 2>&1)" && ok "缺
 expect "补进的令牌在" test "$(cat "${kc}")" = github_pat_ro-beta-org
 expect "存 Keychain 走 security -i（令牌不进 argv）" grep -qx add-generic-password "${T}/security.log"
 
-echo "== 只读令牌发放门：候选先验后存，没过 Keychain 原条目不动；到期要 330–366 天"
+echo "== 只读令牌发放门：候选先验后存，没过 Keychain 原条目不动；有效期不限（有到期日就要认得出、没过期）"
 gate() { # gate <yes|no> <名字> <候选> [拒因正则]：Keychain 先放一枚快到期的旧令牌，逼 read-token 重签
   echo github_pat_ro-beta-org-exp20 > "${kc}"
   local rc
@@ -316,21 +316,21 @@ gate() { # gate <yes|no> <名字> <候选> [拒因正则]：Keychain 先放一�
 }
 gate no "classic 令牌（不是 github_pat_ 开头）被拒，旧条目不动" ro-beta-org "$(R gg.read_gate.2 '.*')"
 gate no "能写的候选被拒，旧条目不动" github_pat_rw-beta-org "$(R gg.read_gate.8 '.*' '.*' '.*')"
-gate no "缺到期头的候选被拒（报缺失）" github_pat_ro-beta-org-noexp "$(R gg.read_gate.4 '.*')"
+gate yes "没有到期日（No expiration）的候选通过" github_pat_ro-beta-org-noexp
 gate no "到期头认不出的候选被拒（报格式错）" github_pat_ro-beta-org-badexp "$(R gg.read_gate.5 '.*')"
-gate no "边界：剩 329 天被拒" github_pat_ro-beta-org-exp329 "$(R gg.issue_read_token.4 '.*' '.*' 329 '.*' '.*')"
-gate yes "边界：剩 330 天通过" github_pat_ro-beta-org-exp330
-gate yes "边界：剩 366 天通过" github_pat_ro-beta-org-exp366
-gate no "边界：剩 367 天被拒" github_pat_ro-beta-org-exp367 "$(R gg.issue_read_token.4 '.*' '.*' 367 '.*' '.*')"
+gate yes "剩 7 天的候选通过（不限有效期长短）" github_pat_ro-beta-org-exp7
+gate yes "剩 400 天的候选通过" github_pat_ro-beta-org-exp400
 gate yes "到期头名大写、带 -1400 偏移：换算成 UTC 后剩 330 天通过" github_pat_ro-beta-org-off330
-gate no "20 天到期的候选被拒" github_pat_ro-beta-org-exp20 "$(R gg.issue_read_token.4 '.*' '.*' '.*' 330 366)"
 echo github_pat_ro-beta-org-exp20 > "${kc}"
 out="$("${cli}" check 2>&1)" && grep -Eq -- "$(R gg.cmd_check.7 beta-org '[0-9]{4}-[0-9]{2}-[0-9]{2}')" <<< "${out}" &&
   ok "check：剩 20 天提示续签（不算失败）" || ko "check 没提示续签：${out}"
 echo github_pat_ro-beta-org-expired > "${kc}"
 out="$("${cli}" check 2>&1)" && ko "过期令牌过了 check" || { grep -Eq -- "$(R gg.cmd_check.6 beta-org '')$(R gg.read_gate.6 beta-org '.*')" <<< "${out}" && ok "check：过期令牌 FAIL" || ko "check 过期拒因不对：${out}"; }
 echo github_pat_ro-beta-org-noexp > "${kc}"
-out="$("${cli}" check 2>&1)" && ko "缺到期头的令牌过了 check" || { grep -Eq -- "$(R gg.cmd_check.6 beta-org '')$(R gg.read_gate.4 '.*')" <<< "${out}" && ok "check：缺到期头 FAIL" || ko "check 缺到期头拒因不对：${out}"; }
+out="$("${cli}" check 2>&1)" && ! grep -Eq -- "$(R gg.cmd_check.7 beta-org '.*')" <<< "${out}" &&
+  ok "check：不限期令牌通过、不提示续签" || ko "check 不限期令牌：${out}"
+out="$("${cli}" read-token 2>&1 < /dev/null)" && grep -qF -- "$(M gg.cmd_read_token.4 beta-org)" <<< "${out}" &&
+  ok "read-token：不限期令牌不重签" || ko "read-token 想重签不限期令牌：${out}"
 echo github_pat_ro-beta-org-badexp > "${kc}"
 out="$("${cli}" check 2>&1)" && ko "到期头认不出的令牌过了 check" || { grep -Eq -- "$(R gg.cmd_check.6 beta-org '')$(R gg.read_gate.5 '.*')" <<< "${out}" && ok "check：到期头认不出 FAIL" || ko "check 格式错拒因不对：${out}"; }
 echo github_pat_ro-beta-org > "${kc}"
@@ -826,6 +826,13 @@ expect "你自己的同名仓没被写" test -z "$("${GIT}" --git-dir="${I}/gith
 expect "init 跑完第 7 步" test -f "${I}/state/stage7"
 out="$(ii install --init 2>&1 < /dev/null)" && grep -qF -- "$(M gg.cmd_init.11)" <<< "${out}" &&
   ok "重跑 install --init：各步已完成，直接收尾" || ko "重跑 init 不幂等：$(tail -3 <<< "${out}")"
+sed -i '' '/^lang = /d' "${I}/config/config" # 卸载保留的旧 config 没有 lang
+out="$(printf '%s\n' "${LANGNUM}" | ii install --init 2>&1)"
+expect "旧 config 缺 lang：重跑 init 补问语言" grep -qF -- "$(M gg.init_ask_lang.ask)" <<< "${out}"
+expect "补问的语言追加进旧 config 一次" test "$(grep -cx "lang = ${GG_LANG}" "${I}/config/config")" = 1
+expect "旧 config 其余行不动" grep -qx 'identity = alice <alice@users.noreply.github.com>' "${I}/config/config"
+out="$(ii install --init 2>&1 < /dev/null)"
+expect "已有 lang：重跑 init 不再问语言" test "$(grep -cF -- "$(M gg.init_ask_lang.ask)" <<< "${out}")" = 0
 rm -f "${I}/bin/git-remote-gitgator" && ln -s /usr/bin/true "${I}/bin/git-remote-gitgator"
 gg_user "${I}" && gg_sudoers "${I}" && chmod 555 "${I}/sudoers.d" # 删 sudoers 会失败：后面的项要照做
 out="$(ii uninstall 2>&1)" && ko "有项失败时 uninstall 仍退出 0" || ok "有项失败：uninstall 退出非 0"

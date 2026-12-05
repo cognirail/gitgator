@@ -174,7 +174,7 @@ gitGator 的思路：把 GitHub 写凭据从你的账号拿走，交给一个独
 | 网关写令牌（classic PAT，`repo` + `workflow`，No expiration） | 只在 `/Users/gitgator`（700） | 网关转推、查可见性与 fork 上游 |
 | 只读令牌（每个 owner 一枚 fine-grained，Contents 只读，有效期 1 年） | 你的 Keychain（服务名 `gitgator-gh-read`，账号 = owner），`git-credential-gitgator` 按请求路径的 owner 取 | 本地 fetch / pull / clone；读 API（`bin/gh-read`） |
 
-写令牌用 classic：网关一枚令牌要转推所有 owner，fine-grained 只能有一个 resource owner。只读令牌的发放门：读私有 canary 得 200、API 写得 403（真实环境另验 git 写被拒），到期日要在签发后 330–366 天之间。每日 `check` 在剩余不到 30 天时提示续签，过期即 FAIL。
+写令牌用 classic：网关一枚令牌要转推所有 owner，fine-grained 只能有一个 resource owner。只读令牌的发放门：读私有 canary 得 200、API 写得 403（真实环境另验 git 写被拒）。有效期不限：签发时 Expiration 随你选（含 No expiration）；有到期日的，每日 `check` 在剩余不到 30 天时提示续签，过期即 FAIL。
 | 你的其他写凭据 | 你自己保管 | 见下 |
 
 撤旧授权的标准是「**这台机器**上的账号（和 agent）碰不到写凭据」，不要求删光账号下所有凭据：

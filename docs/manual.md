@@ -22,7 +22,7 @@ bin/gitgator install --init --dry-run   # 预演：只打印「将执行：…�
 | 3 放行 host | 列出本地仓推往的 GitHub 以外的 host；`[1/2]` 复选框（↑↓ 移动、空格选中 / 取消、回车下一步）；`[2/2]` 补充项；列出之后会被拒推的仓 | 勾选要原样放行的 host，补通配，确认写入 |
 | 4 建网关 | 先说明要做的三件事；建系统用户 gitgator、装 libexec、写 sudoers、校验执行链 | 确认；输登录密码（这一次之后沿用到结束） |
 | 5 网关写令牌 | 打开预填的签发页；核属主与 scope；每个 owner 建一个私有 canary；经网关实推，并验密钥被拒、workflow 可写 | 签 classic PAT：只勾 `repo`、`workflow`，Expiration 选 No expiration，粘贴进提示 |
-| 6 撤写留读 | `probe allow`（撤权前正控）；`read-token`：逐个 owner 打开预填签发页，存 Keychain，过发放门；退出本机 gh，打开撤权页面等你撤完，再经网关推每个 canary | 每个 owner 签一枚 fine-grained PAT（页面已预填名字、owner、366 天、Contents: Read-only，你只需把 Repository access 选成 All repositories），在 `security` 提示里粘贴两次；在网页撤本机写授权（见 §3），回车 |
+| 6 撤写留读 | `probe allow`（撤权前正控）；`read-token`：逐个 owner 打开预填签发页，存 Keychain，过发放门；退出本机 gh，打开撤权页面等你撤完，再经网关推每个 canary | 每个 owner 签一枚 fine-grained PAT（页面已预填名字、owner、Contents: Read-only；Expiration 随你选，含 No expiration；你只需把 Repository access 选成 All repositories），在 `security` 提示里粘贴两次；在网页撤本机写授权（见 §3），回车 |
 | 7 开全局改写 | `probe deny`（本机三条直写路径必须全拒）；说明要写的四条键和会被拒推的仓；链接 helper，写全局 pushInsteadOf 并读回；新 clone 私有 canary 实推 | `probe deny` 不过时按提示处理后回车重验；确认 |
 
 撤完旧授权到第 7 步开好改写之间，直接推 GitHub 会报认证失败；这几步在同一次运行里接续。
@@ -124,7 +124,7 @@ helper 和网关只读 root 所有的 `/usr/local/libexec/gitgator`，改 `~/.co
 | `bin/gitgator check` | 每日调度 | 只读自检（§6） |
 | `bin/gitgator visibility [owner/repo]` | 你 | 只读：经网关问 GitHub API，输出推送时按私有 / 公开 / 未能确认（按公开）哪种处理；不带参数取当前目录的 origin |
 | `sudo -k bin/gitgator rotate` | 你 | 换网关写令牌，用私有 canary 验证后替换；旧令牌进待吊销区，到网页删掉后 `check` 核到 401 才清 |
-| `bin/gitgator read-token` | 你 | 每个 owner 签 / 续签只读令牌，过发放门（读私有 canary 200、写被拒、有效期 330–366 天） |
+| `bin/gitgator read-token` | 你 | 每个 owner 签 / 续签只读令牌，过发放门（读私有 canary 200、写被拒；有效期不限，有到期日就要没过期） |
 | `bin/gitgator probe allow` / `probe deny` | 安装流程 | 撤权前正控 / 撤权后负验收：你的账号经 SSH、HTTPS、API 直写；deny 另验只读令牌能读、网关能写 |
 | `sudo -k bin/gitgator uninstall [--dry-run] [--purge]` | 你 | 一键还原（§8） |
 
@@ -175,7 +175,6 @@ sudo -k bin/gitgator uninstall             # 真删；加 --purge 连 ~/.config/
 | `git pull` 私有仓认证失败 | 只读令牌过期或被删，或拉取配置不在 | `bin/gitgator read-token` |
 | 推放行 host 被拒 | host 不在 `pass_hosts`，或改了 config 还没 activate | 加进 `pass_hosts` 后 update + activate |
 | 私有仓含关键字被拦，可见性写「未能确认」 | GitHub API 4 次请求都失败 | 网络恢复后重推；`bin/gitgator visibility <owner>/<repo>` 先看判断 |
-| `发放门未过：<owner> 的只读令牌到期日 …` | 签发时 Expiration 不是 366 天 | 到网页删掉这枚，Expiration 选 366 天重签 |
 | `<owner> 的只读令牌读不到私有 canary` | Repository access 没选 All repositories，或 Contents 不是 Read-only | 删掉重签 |
 | 弹「找不到用于存储的钥匙串」 | gitgator 的 git 用上了系统的 osxkeychain | 点取消；`sudo -k bin/gitgator install 4`（会重写 gitgator 的 credential.helper） |
 | `fatal: Unable to read current working directory` | gitgator 读不了调用方的当前目录 | 已在脚本里先 `cd /`；若自己手动以 gitgator 身份跑命令，也先 `cd /` |

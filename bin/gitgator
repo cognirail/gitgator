@@ -281,7 +281,6 @@ token_exp() {
     END { print $r }')"
   read -r EXP_STATE EXP_DATE EXP_DAYS <<< "${r}"
 }
-TOKEN_DAYS_MIN=330 TOKEN_DAYS_MAX=366 # 只读令牌签发门：一年有效期，GitHub 允许的上限是 366 天
 
 # 读一枚 PAT：从终端读（不回显），读完清空剪贴板；值只进变量
 read_pat() {
@@ -845,7 +844,13 @@ init_config() { # install --init 第 1–3 步，每步做完的不再问（中�
   fi
   set -f # 下面要按空格拆用户输入，*.example.com 不能被当成文件通配展开
   mkdir -p "${CONF_DIR}"
-  [[ -f ${c} ]] || { init_ask_lang; init_ask_config "${c}"; }
+  if [[ ! -f ${c} ]]; then
+    init_ask_lang
+    init_ask_config "${c}"
+  elif ! ((DRY)) && ! grep -Eq '^[[:space:]]*lang[[:space:]]*=' "${c}"; then # 卸载保留的旧 config 没有 lang：补问一次
+    init_ask_lang
+    printf 'lang = %s\n' "${GG_LANG}" >> "${c}" || die "$(msg gg.init_ask_config.13 "${c}")"
+  fi
   [[ -f ${CONF_DIR}/allow ]] || run "$(msg gg.init_config.5 "${CONF_DIR}")" cp "${SRC}/examples/allow" "${CONF_DIR}/allow"
   ((DRY)) || init_keywords
   load_config
@@ -1365,7 +1370,7 @@ cmd_uninstall() {
 
 # ---- 只读 PAT 与你的账号直写探针 ----
 # read_gate <owner> [候选令牌]：只读令牌发放门。给了候选就只验它（还没进 Keychain）；不给就验 Keychain 里该 owner 的正式条目。
-#   令牌要 github_pat_ 开头（fine-grained）；读私有 canary 得 200 且 private；响应要有可解析的到期头且没过期；
+#   令牌要 github_pat_ 开头（fine-grained）；读私有 canary 得 200 且 private；有到期头就要认得出且没过期（没有到期头 = 不限期，照收）；
 #   API 写得 403；真实环境另用这枚令牌（且只用它）试 git 写，必须被拒。失败时最后一行是原因。
 #   令牌经进程替换交给 curl（-H @<(…)），不进 argv、不落盘；预演只做读的那半
 read_gate() {
@@ -1384,11 +1389,9 @@ read_gate() {
   READ_EXP_STATE="${EXP_STATE}" READ_EXP_DATE="${EXP_DATE:-}" READ_EXP_DAYS="${EXP_DAYS:-}"
   if [[ ${code} != 200 ]] || ! grep -Eq '"private"[[:space:]]*:[[:space:]]*true' <<< "${body}"; then
     say "$(msg gg.read_gate.3 "${o}" "${c}" "${code}")"; rc=1
-  elif [[ ${EXP_STATE} == missing ]]; then
-    say "$(msg gg.read_gate.4 "${o}")"; rc=1
-  elif [[ ${EXP_STATE} != ok ]]; then
+  elif [[ ${EXP_STATE} == bad ]]; then
     say "$(msg gg.read_gate.5 "${o}")"; rc=1
-  elif ((EXP_DAYS < 0)); then
+  elif [[ ${EXP_STATE} == ok ]] && ((EXP_DAYS < 0)); then
     say "$(msg gg.read_gate.6 "${o}" "${EXP_DATE}")"; rc=1
   elif ((DRY)); then # 预演不调 GitHub 写接口：写被拒只在真跑验
     say "$(msg gg.read_gate.7 "${o}")"
@@ -1427,17 +1430,17 @@ cmd_read_token() { # 每个 owner 一枚 fine-grained 只读令牌进 Keychain�
     DRY_MARKS="${DRY_MARKS} read-route"
   for o in ${OWNERS}; do
     canary_of "${o}" > /dev/null || die "$(msg gg.stage6.7 "${o}")"
-    if read_gate "${o}" 2> /dev/null && ((READ_EXP_DAYS >= READ_RENEW_DAYS)); then
+    if read_gate "${o}" 2> /dev/null && { [[ -z ${READ_EXP_DAYS} ]] || ((READ_EXP_DAYS >= READ_RENEW_DAYS)); }; then
       say "$(msg gg.cmd_read_token.4 "${o}")"; continue
     fi
-    run "$(msg gg.cmd_read_token.5 "${o}" "${TOKEN_DAYS_MIN}" "${TOKEN_DAYS_MAX}" "${KC_SERVICE}")" issue_read_token "${o}"
+    run "$(msg gg.cmd_read_token.5 "${o}" "${KC_SERVICE}")" issue_read_token "${o}"
   done
 }
 issue_read_token() { # issue_read_token <owner>：候选只在内存里过门，过了才替换 Keychain 正式条目；没过原条目不动
   local o="$1" tok got
   if [[ -z ${T} ]]; then
     say "$(msg gg.issue_read_token.1 "${o}" "${o}")"
-    /usr/bin/open "https://github.com/settings/personal-access-tokens/new?name=gitgator-read-${o}&description=gitgator+read-only&target_name=${o}&expires_in=366&contents=read" || true
+    /usr/bin/open "https://github.com/settings/personal-access-tokens/new?name=gitgator-read-${o}&description=gitgator+read-only&target_name=${o}&contents=read" || true
     read_pat "$(msg gg.issue_read_token.2 "${o}")"
     tok="${PAT}"
     unset PAT
@@ -1445,8 +1448,6 @@ issue_read_token() { # issue_read_token <owner>：候选只在内存里过门，
     IFS= read -r tok < "${TTY_IN}" || die "$(msg gg.no_input)"
   fi
   read_gate "${o}" "${tok}" || die "$(msg gg.issue_read_token.3 "${o}")"
-  ((READ_EXP_DAYS >= TOKEN_DAYS_MIN && READ_EXP_DAYS <= TOKEN_DAYS_MAX)) ||
-    die "$(msg gg.issue_read_token.4 "${o}" "${READ_EXP_DATE}" "${READ_EXP_DAYS}" "${TOKEN_DAYS_MIN}" "${TOKEN_DAYS_MAX}")"
   # 令牌经 security -i 的 stdin 交过去，不进 argv；拼进命令行前再核一次字符集
   [[ ${tok} =~ ^github_pat_[A-Za-z0-9_-]+$ ]] || die "$(msg gg.issue_read_token.5)"
   printf 'add-generic-password -U -s %s -a %s -w %s\n' "${KC_SERVICE}" "${o}" "${tok}" | as_user "${SECURITY}" -i > /dev/null ||
@@ -1454,7 +1455,7 @@ issue_read_token() { # issue_read_token <owner>：候选只在内存里过门，
   got="$(as_user "${SECURITY}" find-generic-password -s "${KC_SERVICE}" -a "${o}" -w 2> /dev/null)"
   [[ ${got} == "${tok}" ]] || die "$(msg gg.issue_read_token.7)"
   unset tok got
-  say "$(msg gg.issue_read_token.8 "${o}" "${READ_EXP_DATE}" "${KC_SERVICE}")"
+  say "$(msg gg.issue_read_token.8 "${o}" "${READ_EXP_DATE:-$(msg gg.issue_read_token.9)}" "${KC_SERVICE}")"
 }
 cmd_probe() { # 你的账号的 SSH / HTTPS / API 三条直写路径；allow = 撤权前正控，deny = 撤权后负验收
   local want="${1:-}" d br out code tok src h fail=0 r o u

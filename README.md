@@ -38,7 +38,7 @@ Every git push (any host)
 git fetch / pull / clone → straight to GitHub with a read-only token; the gateway isn't involved
 ```
 
-- The write PAT lives only in `/Users/gitgator` (mode 700). Installation removes write access from this machine — your local gh login, this machine's SSH key on GitHub, write PATs stored here — and gives your account one read-only token per owner (fine-grained, Contents read-only, valid for one year; the daily `check` reminds you 30 days before it expires), so pulls keep working. Credentials on your other devices and CI are left alone.
+- The write PAT lives only in `/Users/gitgator` (mode 700). Installation removes write access from this machine — your local gh login, this machine's SSH key on GitHub, write PATs stored here — and gives your account one read-only token per owner (fine-grained, Contents read-only, any expiration, none included; if it has one, the daily `check` reminds you 30 days before it expires), so pulls keep working. Credentials on your other devices and CI are left alone.
 - Repos you clone later need no setup: the global rewrite catches every push.
 - Gateway code and rules live in root-owned `/usr/local/libexec/gitgator`; your account can't change them. Changing rules needs `sudo -k` (password every time) and a manifest-hash check.
 - Nothing on the client side helps: `--no-verify`, a different `core.hooksPath`, a GUI client — the verdict is made inside the gitgator process. If an agent deletes the rewrite rules or the helper, pushes to GitHub still fail for lack of credentials, and the daily `check` reports it.

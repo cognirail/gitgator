@@ -38,7 +38,7 @@ gitGator 换了个位置做检查：**写凭据不在你的账号里**。
 git fetch / pull / clone → 用只读令牌直连 GitHub，网关不参与
 ```
 
-- 写 PAT 只存在 `/Users/gitgator`（权限 700）。安装时撤掉这台机器上的写权限（本机的 gh 登录、本机在 GitHub 上的 SSH 公钥、存在本机的写 PAT），再给你的账号每个 owner 签一枚只读令牌（fine-grained、Contents 只读、有效期 1 年，到期前 30 天每日 `check` 提醒续签），拉取照常。别的设备和 CI 上的凭据不动。
+- 写 PAT 只存在 `/Users/gitgator`（权限 700）。安装时撤掉这台机器上的写权限（本机的 gh 登录、本机在 GitHub 上的 SSH 公钥、存在本机的写 PAT），再给你的账号每个 owner 签一枚只读令牌（fine-grained、Contents 只读、有效期随你选，可以不限期；有到期日的，到期前 30 天每日 `check` 提醒续签），拉取照常。别的设备和 CI 上的凭据不动。
 - 以后新 clone 的仓不用做任何事：全局改写接住所有推送。
 - 网关代码和规则在 root 所有的 `/usr/local/libexec/gitgator`，你的账号改不了；改规则要 `sudo -k` 输密码，并核对清单哈希。
 - 客户端怎么折腾都没用：`--no-verify`、改 `core.hooksPath`、换 GUI，判决都在 gitgator 的进程里做。agent 删掉改写规则或 helper，推 GitHub 照样因没有写凭据失败，每日 `check` 会报出来。
