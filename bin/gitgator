@@ -805,7 +805,8 @@ init_pass_hosts() { # init_pass_hosts <config 路径>
   while :; do
     say "$(msg gg.init_pass_hosts.1)"
     for h in "${hosts[@]+"${hosts[@]}"}"; do
-      msg gg.init_pass_hosts.2 "${h}" "$(awk -F'\t' -v h="${h}" '$1 == h { print $3 }' <<< "${targets}" | sort -u | tr '\n' ' ')" > "${TTY_OUT}"
+      p="$(awk -F'\t' -v h="${h}" '$1 == h { print $3 }' <<< "${targets}" | sort -u)" # 只报仓数和前 3 个仓名，全量路径一行刷屏
+      msg gg.init_pass_hosts.2 "${h}" "$(grep -c . <<< "${p}")" "$(head -3 <<< "${p}" | sed 's#.*/##' | paste -sd, - | sed 's/,/, /g')" > "${TTY_OUT}"
     done
     picked=''
     if ((${#hosts[@]})); then picked="$(pick_hosts "${hosts[@]}")" || exit 1; else say "$(msg gg.init_pass_hosts.3)"; fi
