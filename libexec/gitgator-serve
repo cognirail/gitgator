@@ -9,7 +9,7 @@
 #          github.com/<owner>/<repo>[.git]（长度限制含在正则里，.git 只剥一次），repo 不以 . 开头，
 #          owner 在 policy/owners（不分大小写）；缓存根与缓存仓路径都不能是链接、物理路径就是预期位置；
 #          不合格就拒，不建任何目录，报错只回显转义后的原值。规范化标识（小写 owner/repo）经 GITGATOR_SLUG
-#          传给 pre-receive，扫描器、allow、转推都用它
+#          传给 pre-receive，扫描器、allow、转推都用它；原大小写的 owner/repo 经 GITGATOR_NAME 只用于显示（日志、拦截输出）
 #        3 首次见到就建缓存仓 repos/github.com/<owner>/<repo>.git（钉 core.hooksPath，HEAD 跟 GitHub 默认分支）
 #        4 预检：pre-receive、扫描器、policy 全在；hooksPath 钉住；conf 要求时校验执行链只有 root 可写；任一不满足 exit 1
 #        5 从 GitHub 刷新缓存（GitHub 是唯一事实源）；fork 仓再把上游分支拉到 refs/upstream/*（身份校验豁免这些提交），
@@ -51,7 +51,7 @@ git="${GG_GIT}"
 
 # 2 仓标识 → slug（小写 owner/repo）与 repo（缓存仓路径）
 target() {
-  local raw="$1" owner name base d
+  local raw="$1" base d # owner / name 不加 local：receive 末尾经 GITGATOR_NAME 传原大小写
   [[ ${raw} =~ ^github\.com/([A-Za-z0-9-]{1,39})/([A-Za-z0-9._-]{1,100})(\.git)?$ ]] || fail "$(msg serve.target.1 "$(q "${raw}")")"
   owner="${BASH_REMATCH[1]}" name="${BASH_REMATCH[2]}"
   [[ -n ${BASH_REMATCH[3]} ]] || name="${name%.git}" # 传输后缀只剥一次
@@ -121,4 +121,4 @@ if [[ ${parent} =~ ^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$ ]]; then
         fail "$(msg serve.main.13 "${parent}" "${slug}")"
       msg serve.main.14 "${parent}" >&2; }
 fi
-GITGATOR_SLUG="${slug}" exec "${git}" -c receive.hideRefs=refs/upstream receive-pack "${repo}"
+GITGATOR_SLUG="${slug}" GITGATOR_NAME="${owner}/${name}" exec "${git}" -c receive.hideRefs=refs/upstream receive-pack "${repo}"

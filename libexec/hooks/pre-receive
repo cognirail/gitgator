@@ -27,6 +27,9 @@ slug="${GITGATOR_SLUG:-}"
 base="$(cd "${GG_HOME}/repos/github.com" 2> /dev/null && pwd -P)" || fail "$(msg serve.target.4)"
 [[ $(pwd -P) == "${base}/${slug}.git" ]] || fail "$(msg recv.main.2 "${slug}")"
 upstream="${GG_UPSTREAM_BASE}${slug}.git"
+# 显示用原大小写（日志、拦截输出）；与 slug 不是同一仓就退回 slug
+name="${GITGATOR_NAME:-}"
+[[ $(tr '[:upper:]' '[:lower:]' <<< "${name}") == "${slug}" ]] || name="${slug}"
 net=(-c http.lowSpeedLimit=1 -c http.lowSpeedTime=30)
 
 input="$(cat)"
@@ -37,7 +40,7 @@ audit() { # EXIT：$? 是退出码；写日志失败不改退出码
   while read -r _ _ r; do [[ -n ${r} ]] && a+=("ref=${r}"); done <<< "${input}"
   [[ -n ${scanout} && -s ${scanout} ]] && while IFS= read -r h; do a+=("${h}"); done < "${scanout}"
   ((rc == 0)) && stage=done
-  [[ -z ${GG_LOG:-} ]] || /usr/bin/perl "${lib}/gitgator-log.pl" "${GG_LOG}" route=gateway repo="${slug}" \
+  [[ -z ${GG_LOG:-} ]] || /usr/bin/perl "${lib}/gitgator-log.pl" "${GG_LOG}" route=gateway repo="${name}" \
     verdict="$( ((rc == 0)) && echo allow || echo deny)" stage="${stage}" commits="${commits}" forward="${forward}" \
     secs="$(($(date +%s) - t0))" ${a[@]+"${a[@]}"}
   rm -f "${snapfile}" "${scanout}"
@@ -77,7 +80,7 @@ done <<< "${input}"
 stage=scan
 snapfile="$(mktemp)" && scanout="$(mktemp)" || fail "$(msg gg.cmd_doctor.5)"
 printf '%s\n' "${snapshot}" > "${snapfile}"
-printf '%s\n' "${input}" | GG_SCAN_OUT="${scanout}" /usr/bin/perl "${lib}/push-scan.pl" --server "${lib}/policy" "${GG_CURL}" "${GG_HOME}/.gh-auth-header" "${slug}" "${snapfile}" "${upstream}" || exit 1
+printf '%s\n' "${input}" | GG_SCAN_OUT="${scanout}" GG_SCAN_NAME="${name}" /usr/bin/perl "${lib}/push-scan.pl" --server "${lib}/policy" "${GG_CURL}" "${GG_HOME}/.gh-auth-header" "${slug}" "${snapfile}" "${upstream}" || exit 1
 
 # d 转推（转推子进程去掉 GIT_QUARANTINE_PATH：本地 bare 上游会因它拒收；HTTPS 上游不受影响，对象仍经 GIT_OBJECT_DIRECTORY 读到）
 stage=forward

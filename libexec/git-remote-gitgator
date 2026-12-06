@@ -86,7 +86,7 @@ route() {
         { ROUTE=refuse INFO="$(msg remote.route.3 "${h}")"; return; }
     done < "${here}/policy/refuse_remote_hosts"
     while IFS= read -r w; do
-      [[ $(lower "${w}") == "$(lower "${p%%/*}")" ]] && { ROUTE=gateway INFO="github.com/$(lower "${p}")"; return; }
+      [[ $(lower "${w}") == "$(lower "${p%%/*}")" ]] && { ROUTE=gateway INFO="github.com/${p}"; return; }
     done < "${here}/policy/owners"
     ROUTE=refuse INFO="$(msg remote.route.4 "${p%%/*}")"
     return

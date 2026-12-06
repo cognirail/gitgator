@@ -135,6 +135,8 @@ if ($server) {
 $host = 'unresolved' if $host eq '';
 (my $repo_id = "$host/$path") =~ s{/+}{/}g;
 $repo_id =~ s{(?:\.git)?/*$}{} unless $server;
+# 服务端显示用原大小写（pre-receive 传入，只在与 slug 同一仓时采用）；allow 匹配本来就不分大小写
+$repo_id = "github.com/$ENV{GG_SCAN_NAME}" if $server && lc($ENV{GG_SCAN_NAME} // q{}) eq $srv_slug;
 
 # ---- 2. 规则 ----
 my $dir = $server ? $srv_dir : $ENV{GITGATOR_POLICY_DIR} // "$ENV{HOME}/.config/gitgator";

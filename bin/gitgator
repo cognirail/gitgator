@@ -1052,14 +1052,16 @@ cmd_doctor() { # doctor [--fix]：先全量检测；--fix 对能自动修的项�
 }
 
 # ---- allow：误报放行登记到 ~/.config/gitgator/allow，再走 update；activate 要 root，由你跑 ----
-allow_rows() { awk '!/^[[:space:]]*#/ && NF == 3 { print tolower($1) " " $2 " " $3 }' "$1" 2> /dev/null; } # 规范化：仓名不分大小写（扫描器同样按 lc 比）
+allow_rows() { # 规范化：仓名不分大小写（扫描器同样按 lc 比）；第二参数非空时另附 tab + 原文，供列表显示
+  awk -v raw="${2:-}" '!/^[[:space:]]*#/ && NF == 3 { print tolower($1) " " $2 " " $3 (raw != "" ? "\t" $1 " " $2 " " $3 : "") }' "$1" 2> /dev/null
+}
 cmd_allow() { # allow · allow add <仓> <路径通配> <规则通配> [-m 说明]
   local f="${CONF_DIR}/allow" row line
   if [[ -z ${1:-} ]]; then
     allow_rows "${f}" | grep -q . || { say "$(msg gg.cmd_allow.7 "${f}")"; return; }
-    while IFS= read -r row; do
-      allow_rows "${LIB}/policy/allow" | grep -Fxq -- "${row}" && echo "$(msg gg.cmd_allow.8 "${row}")" || echo "$(msg gg.cmd_allow.9 "${row}")"
-    done < <(allow_rows "${f}")
+    while IFS=$'\t' read -r row shown; do
+      allow_rows "${LIB}/policy/allow" | grep -Fxq -- "${row}" && echo "$(msg gg.cmd_allow.8 "${shown}")" || echo "$(msg gg.cmd_allow.9 "${shown}")"
+    done < <(allow_rows "${f}" raw)
     return
   fi
   [[ $1 == add ]] && { (( $# == 4 )) || [[ $# == 6 && $5 == -m ]]; } || die "$(msg gg.cmd_allow.1)"

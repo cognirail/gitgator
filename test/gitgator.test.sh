@@ -556,6 +556,14 @@ commit "${c}" kw3.txt "other ${kw}" # 换一行内容：目的地已有的原样
 out="$(send "${c}" HEAD:refs/heads/main 2>&1)" && ko "放行范围外的路径也被放行" || ok "别的路径照拦"
 "${GIT}" -C "${c}" reset --quiet --hard HEAD~1
 
+u="$(client Alice/Pub-Repo)" # 仓名大小写与 owners、缓存仓不同：判定按小写，显示保留原样
+commit "${u}" case.txt "${kw}"
+out="$(send "${u}" HEAD:refs/heads/case 2>&1)" && ko "大小写不同的仓名绕过了扫描" ||
+  { grep -qF "bin/gitgator allow add github.com/Alice/Pub-Repo case.txt kw:${kw}" <<< "${out}" && ok "拦截输出的 allow add 保留仓名原大小写" || ko "allow add 仓名大小写不对：${out}"; }
+expect "网关日志记仓名原大小写" grep -qF '"repo":"Alice/Pub-Repo"' "${T}/log/push.jsonl"
+"${cli}" allow add github.com/Alice/Pub-Repo case.txt "kw:${kw}" > /dev/null 2>&1
+expect "allow 列出保留登记时的大小写" grep -qF -- "$(M gg.cmd_allow.9 "github.com/Alice/Pub-Repo case.txt kw:${kw}")" <<< "$("${cli}" allow 2>&1)"
+
 echo "== 私有仓：关键字豁免、密钥照拦"
 p="$(client beta-org/priv-repo)"
 commit "${p}" kw.txt "${kw}"
