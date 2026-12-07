@@ -98,7 +98,7 @@ function serve(
   options: Options = {},
 ): { serve: Serve; github: FixedGithub; chainCalls: () => number } {
   const github = new FixedGithub(
-    options.lookup ?? { ok: true, isPrivate: true, parent: undefined },
+    options.lookup ?? { ok: true, isPrivate: true, parent: undefined, fullName: undefined },
   );
   let chainCalls = 0;
   const env = { ...world.fixture.env, HOME: world.home };
@@ -106,6 +106,7 @@ function serve(
   return {
     serve: new Serve({
       config: {
+        library: world.library,
         home: world.home,
         git: GIT,
         path: '/usr/bin:/bin',
@@ -113,8 +114,9 @@ function serve(
         apiBase: 'http://127.0.0.1:9',
         isChainChecked: true,
         log: path.join(world.home, 'push.jsonl'),
+        isServeViaSudo: false,
+        security: '/usr/bin/security',
       },
-      library: world.library,
       verifyChain: (): Promise<readonly ChainIssue[]> => {
         chainCalls++;
         return Promise.resolve(options.chain ?? []);
@@ -163,7 +165,9 @@ void test('首次推送：建缓存仓、钉 hooksPath、HEAD 跟上游默认分
 void test('fork 仓：上游分支进 refs/upstream/*；上游拉不到就清空并提示', async () => {
   const world = newWorld();
   publish(world.fixture, world.upstreamRoot, 'parent/demo');
-  const forked = serve(world, { lookup: { ok: true, isPrivate: false, parent: 'Parent/demo' } });
+  const forked = serve(world, {
+    lookup: { ok: true, isPrivate: false, parent: 'Parent/demo', fullName: undefined },
+  });
   const outcome = await forked.serve.run(['receive', 'github.com/Halo/demo']);
   assert.ok(outcome.kind === 'receivePack');
   assert.equal(
@@ -171,7 +175,9 @@ void test('fork 仓：上游分支进 refs/upstream/*；上游拉不到就清空
     'refs/upstream/main',
   );
 
-  const gone = serve(world, { lookup: { ok: true, isPrivate: false, parent: 'Gone/demo' } });
+  const gone = serve(world, {
+    lookup: { ok: true, isPrivate: false, parent: 'Gone/demo', fullName: undefined },
+  });
   const second = await gone.serve.run(['receive', 'github.com/Halo/demo']);
   assert.ok(second.kind === 'receivePack');
   assert.deepEqual(second.notices, [{ code: 'forkFetchFailed', parent: 'Gone/demo' }]);

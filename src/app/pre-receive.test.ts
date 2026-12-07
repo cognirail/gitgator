@@ -109,7 +109,9 @@ function preReceive(setup: Setup): { gateway: PreReceive; git: FakeGatewayGit } 
   const gateway = new PreReceive({
     git,
     scanner: new PushScanner(new SingleBlobSource(setup.body ?? 'hello\n')),
-    github: new FixedGithub(setup.lookup ?? { ok: true, isPrivate: false, parent: undefined }),
+    github: new FixedGithub(
+      setup.lookup ?? { ok: true, isPrivate: false, parent: undefined, fullName: undefined },
+    ),
     policy: new GatewayPolicy(POLICY_DIRECTORY, new MemoryFileSystem(files)),
     sleep: (): Promise<void> => Promise.resolve(),
     now: (): number => 0,
@@ -241,7 +243,7 @@ void test('私有仓不查关键字', async () => {
   const outcome = await run(
     preReceive({
       body: 'ship ProjectX today\n',
-      lookup: { ok: true, isPrivate: true, parent: undefined },
+      lookup: { ok: true, isPrivate: true, parent: undefined, fullName: undefined },
     }).gateway,
   );
   assert.equal(outcome.isAllowed, true);
@@ -260,7 +262,7 @@ void test('私有仓里的密钥格式照样拦，命中原文打码', async () 
   const outcome = await run(
     preReceive({
       body: `key=${fakeKey}\n`,
-      lookup: { ok: true, isPrivate: true, parent: undefined },
+      lookup: { ok: true, isPrivate: true, parent: undefined, fullName: undefined },
     }).gateway,
   );
   const notice = onlyNotice(outcome);

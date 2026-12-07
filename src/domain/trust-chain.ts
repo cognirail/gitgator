@@ -15,6 +15,8 @@ const GROUP_WRITE = 0o020;
 export type ChainIssue =
   | { readonly code: 'missing'; readonly path: string }
   | { readonly code: 'linkInLibrary'; readonly path: string }
+  /** 固定入口没有解析到正在运行的这一版（升级切换的瞬间或被改指） */
+  | { readonly code: 'entryElsewhere'; readonly path: string; readonly library: string }
   | {
       readonly code: 'writable';
       readonly path: string;

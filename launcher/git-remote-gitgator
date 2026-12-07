@@ -1,0 +1,3 @@
+#!/usr/local/libexec/gitgator/runtime/node --disable-sigusr1
+// remote helper 的启动器：以你的账号运行，安装后位于 <lib>/git-remote-gitgator（/usr/local/bin 里的同名链接指向它）。
+import('./src/entry/helper/remote.ts');

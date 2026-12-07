@@ -7,6 +7,8 @@ export type RepositoryLookup =
       readonly isPrivate: boolean | undefined;
       /** fork 仓的上游 owner/repo，不是 fork 为 undefined */
       readonly parent: string | undefined;
+      /** 现在的 owner/repo（仓转让或改名后 API 会重定向到新地址，以这里为准）；缺失为 undefined */
+      readonly fullName: string | undefined;
     }
   | { readonly ok: false; readonly status: number | 'network' };
 

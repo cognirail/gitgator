@@ -1,4 +1,5 @@
-#!/usr/local/libexec/gitgator/runtime/node
+#!/usr/bin/env -i /usr/local/libexec/gitgator/runtime/node --disable-sigusr1
 // 网关协议入口的启动器：安装后位于 <lib>/gitgator-serve，解释器是安装目录里校验过 SHASUMS 的 node。
+// env -i 在 node 启动前清空环境：sudo 的 env_keep / env_check 放进来的 NODE_OPTIONS 等变量碰不到解释器。
 // 只加载同目录 src 下的入口；加载失败时 node 以非 0 退出，等同拒绝。
 import('./src/entry/gateway/serve.ts');

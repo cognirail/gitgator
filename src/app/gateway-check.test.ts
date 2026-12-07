@@ -16,6 +16,7 @@ const LIBRARY = '/usr/local/libexec/gitgator';
 const HOOKS = `${LIBRARY}/hooks`;
 const HEADER = `${HOME}/.gh-auth-header`;
 const CONFIG: GatewayConfig = {
+  library: LIBRARY,
   home: HOME,
   git: '/usr/bin/git',
   path: '/usr/bin:/bin',
@@ -23,6 +24,8 @@ const CONFIG: GatewayConfig = {
   apiBase: 'https://api.github.com',
   isChainChecked: true,
   log: '/var/log/gitgator/push.jsonl',
+  isServeViaSudo: true,
+  security: '/usr/bin/security',
 };
 
 /** 自检只读 hooksPath；其余操作被调用即测试失败 */
@@ -96,7 +99,6 @@ function check(setup: Setup): {
   return {
     check: new GatewayCheck({
       config: CONFIG,
-      library: LIBRARY,
       verifyChain: (): Promise<readonly ChainIssue[]> => Promise.resolve(setup.chain ?? []),
       inspector: new MemoryPathInspector(entries),
       fileSystem,
@@ -162,7 +164,6 @@ void test('hooksPath 没钉住的缓存仓逐个列出；不是 .git 目录的�
 void test('写令牌：头文件不在、认证失败、scope 不对', async () => {
   const noHeader = new GatewayCheck({
     config: CONFIG,
-    library: LIBRARY,
     verifyChain: (): Promise<readonly ChainIssue[]> => Promise.resolve([]),
     inspector: new MemoryPathInspector({}),
     fileSystem: new MemoryFileSystem({}),

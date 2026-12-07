@@ -23,7 +23,6 @@ async function check(installation: Installation, args: readonly string[]): Promi
   }
   const report = await new GatewayCheck({
     config,
-    library: installation.library,
     verifyChain: installation.verifyChain,
     inspector: installation.inspector,
     fileSystem: installation.fileSystem,
@@ -41,7 +40,6 @@ async function serve(installation: Installation, args: readonly string[]): Promi
   const github = new FetchGithubApi(config.apiBase, header, installation.fileSystem, fetch);
   const outcome = await new Serve({
     config,
-    library: installation.library,
     verifyChain: installation.verifyChain,
     inspector: installation.inspector,
     fileSystem: installation.fileSystem,

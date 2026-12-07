@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { formatGatewayConfig, parseGatewayConfig, type GatewayConfig } from './gateway-config.ts';
 
 const CONFIG: GatewayConfig = {
+  library: '/usr/local/libexec/gitgator',
   home: '/Users/gitgator',
   git: '/Library/Developer/CommandLineTools/usr/bin/git',
   path: '/Library/Developer/CommandLineTools/usr/bin:/usr/bin:/bin',
@@ -11,6 +12,8 @@ const CONFIG: GatewayConfig = {
   apiBase: 'https://api.github.com',
   isChainChecked: true,
   log: '/var/log/gitgator/push.jsonl',
+  isServeViaSudo: true,
+  security: '/usr/bin/security',
 };
 
 /** 换掉 conf 文本里的一段字面量（替换值不当模式解释） */
@@ -48,6 +51,10 @@ void test('未知键、缺键、坏值、没有等号都整份不认', () => {
   assert.deepEqual(parseGatewayConfig(base.replace('GG_CHAIN_CHECK=1', 'GG_CHAIN_CHECK=yes')), {
     ok: false,
     issue: { code: 'badValue', key: 'GG_CHAIN_CHECK' },
+  });
+  assert.deepEqual(parseGatewayConfig(swap(base, 'GG_SUDO=1', 'GG_SUDO=true')), {
+    ok: false,
+    issue: { code: 'badValue', key: 'GG_SUDO' },
   });
   assert.deepEqual(parseGatewayConfig('GG_HOME\n'), {
     ok: false,

@@ -9,6 +9,9 @@ export function renderChainIssueZh(issue: ChainIssue): string {
     case 'linkInLibrary': {
       return `安装目录里不许有链接：${issue.path}`;
     }
+    case 'entryElsewhere': {
+      return `入口 ${issue.path} 没有指向正在运行的版本 ${issue.library}（升级切换中请重试）`;
+    }
     case 'writable': {
       const mode = issue.mode.toString(8);
       return `可被非 root 改写 ${issue.path}（uid=${String(issue.uid)} gid=${String(issue.gid)} mode=${mode}，来自 ${issue.via}）`;

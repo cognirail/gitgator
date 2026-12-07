@@ -25,7 +25,6 @@ const UNAUTHORIZED = 401;
 
 export interface GatewayCheckDependencies {
   readonly config: GatewayConfig;
-  readonly library: string;
   readonly verifyChain: () => Promise<readonly ChainIssue[]>;
   readonly inspector: PathInspector;
   readonly fileSystem: FileSystem;
@@ -99,12 +98,12 @@ export class GatewayCheck {
   }
 
   async run(): Promise<GatewayCheckReport> {
-    const { config, library, git, verifyChain } = this.dependencies;
+    const { config, git, verifyChain } = this.dependencies;
     const chainIssues = config.isChainChecked ? await verifyChain() : [];
     if (chainIssues.length > 0) {
       return { kind: 'chainFailed', issues: chainIssues };
     }
-    const hooks = path.join(library, HOOKS_DIRECTORY);
+    const hooks = path.join(config.library, HOOKS_DIRECTORY);
     const repositories = await this.listRepositories();
     const unpinnedRepositories: string[] = [];
     for (const repository of repositories) {

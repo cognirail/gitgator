@@ -12,7 +12,7 @@ import type { FileSystem } from '../port/file-system.ts';
 import type { GithubApi } from '../port/github-api.ts';
 import type { PathInspector } from '../port/path-inspector.ts';
 
-import { POLICY_FILES, type GatewayPolicy } from './gateway-policy.ts';
+import { GATEWAY_POLICY_FILES, type GatewayPolicy } from './gateway-policy.ts';
 import { probeVisibility, type Sleep } from './visibility-probe.ts';
 
 export const UPSTREAM_REF_PREFIX = 'refs/upstream/';
@@ -33,8 +33,6 @@ export type ServeOutcome =
 
 export interface ServeDependencies {
   readonly config: GatewayConfig;
-  /** 网关安装目录 */
-  readonly library: string;
   readonly verifyChain: () => Promise<readonly ChainIssue[]>;
   readonly inspector: PathInspector;
   readonly fileSystem: FileSystem;
@@ -56,7 +54,7 @@ export class Serve {
   }
 
   private get hooksPath(): string {
-    return path.join(this.dependencies.library, HOOKS_DIRECTORY);
+    return path.join(this.dependencies.config.library, HOOKS_DIRECTORY);
   }
 
   private upstreamUrl(slug: string): string {
@@ -66,7 +64,7 @@ export class Serve {
   /** 规则文件与 pre-receive 启动器都在，启动器对网关身份可执行（git 会静默跳过不可执行的 hook） */
   private async checkParts(): Promise<GatewayNotice | undefined> {
     const { inspector, policy } = this.dependencies;
-    for (const file of POLICY_FILES) {
+    for (const file of GATEWAY_POLICY_FILES) {
       const status = await inspector.status(policy.pathOf(file));
       if (status?.kind !== 'file') {
         return { code: 'partMissing', part: `policy/${file}` };

@@ -1,5 +1,7 @@
 // 网关安装目录里的配置文件 <lib>/conf（root 写、只读给网关）：一行一个 KEY=VALUE，不 source、不求值；缺键或多出未知键整份不认。
 export interface GatewayConfig {
+  /** 网关的固定入口路径（生产 /usr/local/libexec/gitgator，指向当前版本目录的链接）：缓存仓 hooksPath 钉在这里 */
+  readonly library: string;
   /** gitgator 账号的家目录：缓存仓、写令牌头文件都在这里 */
   readonly home: string;
   /** 绝对路径的 git（执行链校验覆盖它与它的 exec-path） */
@@ -13,6 +15,10 @@ export interface GatewayConfig {
   readonly isChainChecked: boolean;
   /** 推送日志文件 */
   readonly log: string;
+  /** remote helper 经 sudo -n -u gitgator 调网关；false 只给测试（同一用户直调） */
+  readonly isServeViaSudo: boolean;
+  /** credential helper 读 Keychain 用的程序 */
+  readonly security: string;
 }
 
 export type GatewayConfigIssue =
@@ -29,6 +35,7 @@ export type GatewayConfigParse =
 export const GATEWAY_CONFIG_FILE = 'conf';
 
 const KEYS = [
+  'GG_LIBRARY',
   'GG_HOME',
   'GG_GIT',
   'GG_PATH',
@@ -36,6 +43,8 @@ const KEYS = [
   'GG_API_BASE',
   'GG_CHAIN_CHECK',
   'GG_LOG',
+  'GG_SUDO',
+  'GG_SECURITY',
 ] as const;
 type Key = (typeof KEYS)[number];
 const KEY_SET: ReadonlySet<string> = new Set(KEYS);
@@ -45,6 +54,7 @@ const UPSTREAM_BASE = /^(?:https:\/\/github\.com\/|file:\/\/\/[^\0\n]*\/)$/;
 const API_BASE = /^(?:https:\/\/api\.github\.com|http:\/\/127\.0\.0\.1:\d{1,5})$/;
 
 const VALIDATORS: Readonly<Record<Key, (value: string) => boolean>> = {
+  GG_LIBRARY: (value) => ABSOLUTE_PATH.test(value),
   GG_HOME: (value) => ABSOLUTE_PATH.test(value),
   GG_GIT: (value) => ABSOLUTE_PATH.test(value),
   GG_PATH: (value) => value.split(':').every((directory) => ABSOLUTE_PATH.test(directory)),
@@ -52,6 +62,8 @@ const VALIDATORS: Readonly<Record<Key, (value: string) => boolean>> = {
   GG_API_BASE: (value) => API_BASE.test(value),
   GG_CHAIN_CHECK: (value) => value === '0' || value === '1',
   GG_LOG: (value) => ABSOLUTE_PATH.test(value),
+  GG_SUDO: (value) => value === '0' || value === '1',
+  GG_SECURITY: (value) => ABSOLUTE_PATH.test(value),
 };
 
 function isKey(name: string): name is Key {
@@ -86,6 +98,7 @@ export function parseGatewayConfig(text: string): GatewayConfigParse {
   return {
     ok: true,
     config: {
+      library: read('GG_LIBRARY'),
       home: read('GG_HOME'),
       git: read('GG_GIT'),
       path: read('GG_PATH'),
@@ -93,6 +106,8 @@ export function parseGatewayConfig(text: string): GatewayConfigParse {
       apiBase: read('GG_API_BASE'),
       isChainChecked: read('GG_CHAIN_CHECK') === '1',
       log: read('GG_LOG'),
+      isServeViaSudo: read('GG_SUDO') === '1',
+      security: read('GG_SECURITY'),
     },
   };
 }
@@ -100,6 +115,7 @@ export function parseGatewayConfig(text: string): GatewayConfigParse {
 /** 安装时写出的配置文本，与 parseGatewayConfig 互逆 */
 export function formatGatewayConfig(config: GatewayConfig): string {
   return [
+    `GG_LIBRARY=${config.library}`,
     `GG_HOME=${config.home}`,
     `GG_GIT=${config.git}`,
     `GG_PATH=${config.path}`,
@@ -107,6 +123,8 @@ export function formatGatewayConfig(config: GatewayConfig): string {
     `GG_API_BASE=${config.apiBase}`,
     `GG_CHAIN_CHECK=${config.isChainChecked ? '1' : '0'}`,
     `GG_LOG=${config.log}`,
+    `GG_SUDO=${config.isServeViaSudo ? '1' : '0'}`,
+    `GG_SECURITY=${config.security}`,
     '',
   ].join('\n');
 }

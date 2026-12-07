@@ -11,7 +11,7 @@ import { parseIdentity, type Identity } from './identity.ts';
 export const LANGUAGES = ['zh', 'en'] as const;
 export type Language = (typeof LANGUAGES)[number];
 
-export interface GatewayConfig {
+export interface UserConfig {
   readonly owners: readonly string[];
   readonly login: string;
   readonly identity: Identity;
@@ -54,7 +54,7 @@ export type ConfigIssue =
   | { readonly code: 'duplicateCanaryOwner'; readonly owner: string };
 
 export type ConfigParseResult =
-  | { readonly ok: true; readonly config: GatewayConfig }
+  | { readonly ok: true; readonly config: UserConfig }
   | { readonly ok: false; readonly issues: readonly ConfigIssue[] };
 
 const OWNER_LIST = /^[A-Za-z0-9-]+( +[A-Za-z0-9-]+)*$/;

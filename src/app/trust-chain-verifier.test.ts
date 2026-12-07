@@ -117,3 +117,19 @@ void test('git --exec-path 失败：报出，不猜子程序位置', async () =>
     [[GIT, '--exec-path']],
   );
 });
+
+void test('固定入口要解析到正在运行的版本目录', async () => {
+  const release = '/usr/local/libexec/gitgator-releases/0123456789abcdef';
+  const runtime = `${release}/runtime/node`;
+  const issues = await new TrustChainVerifier(
+    new MemoryPathInspector({
+      [LIBRARY]: { kind: 'symlink', target: release },
+      [runtime]: { mode: 0o755 },
+      [GIT]: { mode: 0o755 },
+    }),
+    new FakeProcessRunner([{ exitCode: 1, stdout: '' }]),
+  ).verify({ library: release, entry: LIBRARY, runtime, git: GIT });
+  assert.deepEqual(codes(issues), [`execPathFailed ${GIT}`]);
+  const elsewhere = await verifier({}).verify({ ...TARGETS, entry: `${LIBRARY}-other` });
+  assert.deepEqual(codes(elsewhere), [`entryElsewhere ${LIBRARY}-other`]);
+});

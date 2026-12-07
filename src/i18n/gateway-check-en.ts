@@ -9,6 +9,9 @@ export function renderChainIssueEn(issue: ChainIssue): string {
     case 'linkInLibrary': {
       return `links are not allowed in the install directory: ${issue.path}`;
     }
+    case 'entryElsewhere': {
+      return `entry ${issue.path} does not point to the running release ${issue.library} (retry if an upgrade is switching)`;
+    }
     case 'writable': {
       const mode = issue.mode.toString(8);
       return `writable by non-root ${issue.path} (uid=${String(issue.uid)} gid=${String(issue.gid)} mode=${mode}, from ${issue.via})`;

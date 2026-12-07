@@ -16,8 +16,10 @@ const GIT_HELPERS = [
 const EXEC_PATH_TIMEOUT_MS = 10_000;
 
 export interface ChainTargets {
-  /** 网关安装目录：整树都要可信，且里面不许有链接 */
+  /** 网关安装目录（当前版本目录的真实路径）：整树都要可信，且里面不许有链接 */
   readonly library: string;
+  /** 固定入口（指向版本目录的链接）：给了就要求它解析到 library；激活前核候选版本时不给 */
+  readonly entry?: string;
   /** 正在执行网关代码的 node */
   readonly runtime: string;
   readonly git: string;
@@ -114,6 +116,12 @@ export class TrustChainVerifier {
   async verify(targets: ChainTargets): Promise<readonly ChainIssue[]> {
     const issues: ChainIssue[] = [];
     const checked = new Map<string, boolean>();
+    if (
+      targets.entry !== undefined &&
+      (await this.inspector.realPath(targets.entry)) !== targets.library
+    ) {
+      issues.push({ code: 'entryElsewhere', path: targets.entry, library: targets.library });
+    }
     if (await this.checkFile(targets.library, checked, issues)) {
       await this.checkLibrary(targets.library, issues);
     }

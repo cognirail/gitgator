@@ -81,7 +81,8 @@ export class FetchGithubApi implements GithubApi {
     const isPrivate =
       isRecord(body) && typeof body.private === 'boolean' ? body.private : undefined;
     const parent = isRecord(body) && body.fork === true ? readFullName(body.parent) : undefined;
-    return { ok: true, isPrivate, parent };
+    const fullName = isRecord(body) ? readFullName(body) : undefined;
+    return { ok: true, isPrivate, parent, fullName };
   }
 
   async getUser(): Promise<UserLookup> {

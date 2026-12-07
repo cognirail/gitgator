@@ -1,12 +1,11 @@
 // 用 git 实际会用的 ssh 命令加 -G（只解析配置、不连接）取目的主机。放行校验与真连接共用同一份 argv，不经 shell。
 import { ProcessStartError, type ProcessRunner, type RunResult } from '../port/process-runner.ts';
-import type { SshDestinationResolver, SshResolution, SshTarget } from '../port/ssh-destination.ts';
-
-/** text：GIT_SSH_COMMAND > core.sshCommand > ssh 中第一个有值的；source：它来自哪一项 */
-export interface SshCommand {
-  readonly text: string;
-  readonly source: string;
-}
+import type {
+  SshCommand,
+  SshDestinationResolver,
+  SshResolution,
+  SshTarget,
+} from '../port/ssh-destination.ts';
 
 const SHELL_SYNTAX = /['"\\$`;&|<>(){}\n]/;
 const SSH_PROGRAM = 'ssh';

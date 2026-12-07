@@ -4,15 +4,21 @@ import type { RefuseReason } from '../domain/routing.ts';
 import type { Catalog } from './catalog.ts';
 import { renderChainIssueZh, renderGatewayCheckZh } from './gateway-check-zh.ts';
 import { renderGatewayNoticeZh } from './gateway-zh.ts';
+import { renderHelperMessageZh } from './helper-zh.ts';
 
 const CONFIG_FILE = '~/.config/gitgator/config';
+const refusalZh = (text: string): string => `\n[gitgator] 拒绝：${text}\n\n`;
 
 export const ZH: Catalog = {
   gatewayNotice: renderGatewayNoticeZh,
-  refusal: (notice) => `\n[gitgator] 拒绝：${renderGatewayNoticeZh(notice)}\n\n`,
+  refusal: (notice) => refusalZh(renderGatewayNoticeZh(notice)),
+  refusalText: (text) => refusalZh(text),
   warning: (notice) => `[gitgator] ${renderGatewayNoticeZh(notice)}\n`,
   chainIssue: renderChainIssueZh,
   gatewayCheck: renderGatewayCheckZh,
+  helperMessage: renderHelperMessageZh,
+  sudoersNote: (user) =>
+    `${user} 只能免密调用网关的推送入口、只读自检与可见性查询（gitgator install 生成）`,
 
   configIssue(issue: ConfigIssue): string {
     switch (issue.code) {

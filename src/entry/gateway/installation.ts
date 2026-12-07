@@ -65,6 +65,11 @@ export async function loadInstallation(): Promise<Installation | undefined> {
       GIT_TERMINAL_PROMPT: '0',
     },
     verifyChain: () =>
-      verifier.verify({ library: LIBRARY, runtime: process.execPath, git: config.git }),
+      verifier.verify({
+        library: LIBRARY,
+        entry: config.library,
+        runtime: process.execPath,
+        git: config.git,
+      }),
   };
 }

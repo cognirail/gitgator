@@ -2,6 +2,7 @@
 import type { ConfigIssue, Language } from '../domain/config.ts';
 import type { GatewayCheckReport } from '../domain/gateway-check-report.ts';
 import type { GatewayNotice } from '../domain/gateway-notice.ts';
+import type { HelperMessage } from '../domain/remote-helper.ts';
 import type { RefuseReason } from '../domain/routing.ts';
 import type { ChainIssue } from '../domain/trust-chain.ts';
 
@@ -14,10 +15,15 @@ export interface Catalog {
   gatewayNotice(notice: GatewayNotice): string;
   /** 拒推时给推送者的整段（前后空行、带「拒绝」前缀） */
   refusal(notice: GatewayNotice): string;
+  /** 同 refusal，正文已渲染好（remote helper 的分流拒因） */
+  refusalText(text: string): string;
   /** 不拦推送的提示，一行 */
   warning(notice: GatewayNotice): string;
   chainIssue(issue: ChainIssue): string;
   gatewayCheck(report: GatewayCheckReport): readonly string[];
+  helperMessage(message: HelperMessage): string;
+  /** /etc/sudoers.d/gitgator 首行标记后的说明，单行 */
+  sudoersNote(user: string): string;
 }
 
 const CATALOGS = { zh: ZH, en: EN } as const satisfies Record<Language, Catalog>;

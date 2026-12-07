@@ -8,8 +8,11 @@ import { toByteText } from '../domain/scan/byte-text.ts';
 import { parseKeywords, type Rule } from '../domain/scan/rules.ts';
 import type { FileSystem } from '../port/file-system.ts';
 
-export const POLICY_FILES = ['keywords', 'allow', 'identity', 'owners'] as const;
-export type PolicyFile = (typeof POLICY_FILES)[number];
+/** 网关推送入口要求必须在的规则文件 */
+export const GATEWAY_POLICY_FILES = ['keywords', 'allow', 'identity', 'owners'] as const;
+/** 另两份只给 remote helper 分流用（以你的账号读） */
+export type PolicyFile =
+  (typeof GATEWAY_POLICY_FILES)[number] | 'pass_hosts' | 'refuse_remote_hosts';
 const LANGUAGE_FILE = 'lang';
 
 export type PolicyLoad<T> =
@@ -36,6 +39,19 @@ export class GatewayPolicy {
     } catch {
       return { ok: false, notice: { code: 'policyUnreadable', file: this.pathOf(file) } };
     }
+  }
+
+  /** 一行一项，去首尾空白，跳过空行 */
+  private async readList(file: PolicyFile): Promise<PolicyLoad<readonly string[]>> {
+    const text = await this.read(file);
+    if (!text.ok) {
+      return text;
+    }
+    const items = text.value
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => line !== '');
+    return { ok: true, value: items };
   }
 
   /** 没有有效内容按部件缺失拒推：空规则会让扫描或身份核对整段失效 */
@@ -69,15 +85,21 @@ export class GatewayPolicy {
   }
 
   async loadOwners(): Promise<PolicyLoad<readonly string[]>> {
-    const text = await this.read('owners');
-    if (!text.ok) {
-      return text;
+    const owners = await this.readList('owners');
+    if (!owners.ok) {
+      return owners;
     }
-    const owners = text.value
-      .split('\n')
-      .map((line) => line.trim())
-      .filter((line) => line !== '');
-    return owners.length === 0 ? this.empty('owners') : { ok: true, value: owners };
+    return owners.value.length === 0 ? this.empty('owners') : owners;
+  }
+
+  /** 可以为空：空 = 不放行任何 GitHub 以外的主机 */
+  loadPassHosts(): Promise<PolicyLoad<readonly string[]>> {
+    return this.readList('pass_hosts');
+  }
+
+  /** 可以为空：空 = 不因同仓的其他 remote 拒推 */
+  loadRefuseRemoteHosts(): Promise<PolicyLoad<readonly string[]>> {
+    return this.readList('refuse_remote_hosts');
   }
 
   async loadKeywordRules(): Promise<PolicyLoad<readonly Rule[]>> {

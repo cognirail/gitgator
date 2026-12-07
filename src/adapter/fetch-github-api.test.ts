@@ -55,21 +55,38 @@ void test('认证头文件里的头只进请求头', async () => {
 void test('头文件不在按匿名', async () => {
   const { fetch, calls } = respond(200, { private: false });
   const lookup = await api(fetch).getRepository('halo/demo');
-  assert.deepEqual(lookup, { ok: true, isPrivate: false, parent: undefined });
+  assert.deepEqual(lookup, { ok: true, isPrivate: false, parent: undefined, fullName: undefined });
   assert.equal(calls[0]?.headers.Authorization, undefined);
 });
 
 void test('private 只认布尔；fork 才读 parent.full_name', async () => {
   const stringy = await api(respond(200, { private: 'true' }).fetch).getRepository('a/b');
-  assert.deepEqual(stringy, { ok: true, isPrivate: undefined, parent: undefined });
+  assert.deepEqual(stringy, {
+    ok: true,
+    isPrivate: undefined,
+    parent: undefined,
+    fullName: undefined,
+  });
   const fork = await api(
     respond(200, { private: false, fork: true, parent: { full_name: 'Up/b' } }).fetch,
   ).getRepository('a/b');
-  assert.deepEqual(fork, { ok: true, isPrivate: false, parent: 'Up/b' });
+  assert.deepEqual(fork, { ok: true, isPrivate: false, parent: 'Up/b', fullName: undefined });
   const notFork = await api(
     respond(200, { fork: false, parent: { full_name: 'Up/b' } }).fetch,
   ).getRepository('a/b');
-  assert.deepEqual(notFork, { ok: true, isPrivate: undefined, parent: undefined });
+  assert.deepEqual(notFork, {
+    ok: true,
+    isPrivate: undefined,
+    parent: undefined,
+    fullName: undefined,
+  });
+});
+
+void test('full_name 原样带出（仓转让后以它为准）', async () => {
+  const lookup = await api(respond(200, { private: true, full_name: 'New/b' }).fetch).getRepository(
+    'a/b',
+  );
+  assert.deepEqual(lookup, { ok: true, isPrivate: true, parent: undefined, fullName: 'New/b' });
 });
 
 void test('非 200 给状态码；JSON 坏了按未知；网络错误给 network', async () => {
@@ -81,6 +98,7 @@ void test('非 200 给状态码；JSON 坏了按未知；网络错误给 network
     ok: true,
     isPrivate: undefined,
     parent: undefined,
+    fullName: undefined,
   });
   assert.deepEqual(await api(failingFetch).getRepository('a/b'), { ok: false, status: 'network' });
 });

@@ -1,0 +1,320 @@
+// 装机第 7 步（root，第 6 步之后）：/usr/local/bin 的 helper 链接 → 首次改写前备份你的 ~/.gitconfig
+// → 四条全局 pushInsteadOf 并读回 → 新克隆闸门（全新克隆、不加任何参数直接推送，正常推送要过、含密钥的要被拦）→ 完成标记。
+// 改你的 gitconfig 与跑 git 都经 asUser 前缀以你的账号执行；链接与标记以 root 写。
+import { randomBytes } from 'node:crypto';
+import path from 'node:path';
+
+import type { Identity } from '../domain/identity.ts';
+import {
+  GITCONFIG_ABSENT_SUFFIX,
+  GITCONFIG_BACKUP_SUFFIX,
+  isOwnHelperLink,
+  isPushRouteOn,
+  PROBE_MARKERS,
+  PUSH_PREFIXES,
+  pushRouteKey,
+} from '../domain/push-route.ts';
+import type { LinkReader } from '../port/link-reader.ts';
+import type { PathInspector } from '../port/path-inspector.ts';
+import type { ReleaseStore } from '../port/release-store.ts';
+import type { UserGitConfig } from '../port/user-git-config.ts';
+import { readUserConfig, type UserShell } from './canary-user.ts';
+
+const SHARED_DIRECTORY = 0o755;
+const MARKER_MODE = 0o644;
+const STAGE_MARKER = 'stage7';
+const PREVIOUS_MARKER = 'stage6';
+const HELPER = 'git-remote-gitgator';
+/** 闸门要被拦下的样例：运行时拼出，源码里不出现形似密钥的字面量 */
+const SAMPLE_SECRET = `AKIA${'Q'.repeat(16)}`;
+const SCAN_MARK = '[push-scan] ';
+const PROBE_BRANCH_PREFIX = 'gg-probe-';
+const MS_PER_SECOND = 1000;
+const RANDOM_BYTES = 3;
+
+export interface StepSevenPaths {
+  /** 固定入口：helper 链接指向 <入口>/git-remote-gitgator */
+  readonly entry: string;
+  /** /usr/local/bin/git-remote-gitgator */
+  readonly helperLink: string;
+  /** /var/db/gitgator */
+  readonly state: string;
+  /** 你的家目录：probe 标记在这里 */
+  readonly userHome: string;
+  /** 你的 ~/.gitconfig */
+  readonly gitconfig: string;
+  /** ~/.config/gitgator/config */
+  readonly userConfig: string;
+  /** 闸门克隆用的上游前缀（生产 https://github.com/） */
+  readonly upstreamBase: string;
+  readonly git: string;
+}
+
+export type StepSevenIssue =
+  | { readonly code: 'stageSixMissing' }
+  | { readonly code: 'probeDenyMissing' }
+  | { readonly code: 'configUnreadable' }
+  | { readonly code: 'loginCanaryMissing' }
+  | { readonly code: 'foreignHelperLink'; readonly path: string }
+  | { readonly code: 'backupFailed'; readonly detail: string }
+  | { readonly code: 'routeNotOn' }
+  | { readonly code: 'gateFailed'; readonly step: NewCloneGateStep; readonly detail: string };
+
+export type NewCloneGateStep = 'clone' | 'push' | 'secretAccepted' | 'scanMarkMissing';
+
+export type StepSevenOutcome =
+  | {
+      readonly kind: 'done';
+      readonly isLinkCreated: boolean;
+      readonly isBackupTaken: boolean;
+      /** 推成功但删不掉的一次性探针分支（只告警） */
+      readonly leftBranches: readonly string[];
+    }
+  | { readonly kind: 'refused'; readonly issue: StepSevenIssue };
+
+export interface StepSevenDependencies {
+  readonly paths: StepSevenPaths;
+  readonly inspector: PathInspector;
+  readonly links: LinkReader;
+  readonly store: ReleaseStore;
+  /** 以你的账号执行（生产 sudo -u <你> env -i HOME= PATH=） */
+  readonly shell: UserShell;
+  readonly gitConfig: UserGitConfig;
+  readonly now: () => Date;
+}
+
+class Refusal extends Error {
+  readonly issue: StepSevenIssue;
+
+  constructor(issue: StepSevenIssue) {
+    super(issue.code);
+    this.issue = issue;
+  }
+}
+
+/** 旧版 helper_ours：是链接、readlink 恰为 <入口>/git-remote-gitgator */
+export async function isHelperLinkOwn(
+  links: LinkReader,
+  link: string,
+  entry: string,
+): Promise<boolean> {
+  return isOwnHelperLink(await links.readLink(link), entry);
+}
+
+/** 旧版 route_ok：四个键各恰好一个值、等于前缀本身 */
+export async function isPushRouteConfigured(gitConfig: UserGitConfig): Promise<boolean> {
+  const values = new Map<string, readonly string[] | undefined>();
+  for (const prefix of PUSH_PREFIXES) {
+    values.set(pushRouteKey(prefix), await gitConfig.getAll(pushRouteKey(prefix)));
+  }
+  return isPushRouteOn(values);
+}
+
+export class InstallStepSeven {
+  private readonly dependencies: StepSevenDependencies;
+
+  constructor(dependencies: StepSevenDependencies) {
+    this.dependencies = dependencies;
+  }
+
+  private async isFile(file: string): Promise<boolean> {
+    const status = await this.dependencies.inspector.status(file);
+    return status?.kind === 'file';
+  }
+
+  /** login 的 canary 与配置里的提交身份（网关要求 author / committer 等于它，旧版 ID_NAME / ID_EMAIL） */
+  private async loginCanary(): Promise<{ readonly slug: string; readonly identity: Identity }> {
+    const { shell, paths } = this.dependencies;
+    const read = await readUserConfig(shell, paths.userConfig);
+    if (!read.ok || !read.parsed.ok) {
+      throw new Refusal({ code: 'configUnreadable' });
+    }
+    const { login, canaries, identity } = read.parsed.config;
+    const canary = canaries.find((item) => item.owner.toLowerCase() === login.toLowerCase());
+    if (canary === undefined) {
+      throw new Refusal({ code: 'loginCanaryMissing' });
+    }
+    return { slug: canary.slug, identity };
+  }
+
+  /** 已是本工具的链接不动；该位置有别的东西（含悬空链接）拒绝；否则新建 */
+  private async linkHelper(): Promise<boolean> {
+    const { inspector, links, store, paths } = this.dependencies;
+    if (await isHelperLinkOwn(links, paths.helperLink, paths.entry)) {
+      return false;
+    }
+    if ((await inspector.status(paths.helperLink)) !== undefined) {
+      throw new Refusal({ code: 'foreignHelperLink', path: paths.helperLink });
+    }
+    await store.makeDirectory(path.dirname(paths.helperLink), SHARED_DIRECTORY);
+    await store.makeSymlink(path.join(paths.entry, HELPER), paths.helperLink);
+    await store.setRootOwner(paths.helperLink);
+    return true;
+  }
+
+  /** 只备份一次、从不覆盖：有 gitconfig 就 cp -p，没有就留 .absent 标记 */
+  private async backupGitconfig(): Promise<boolean> {
+    const { inspector, shell, paths } = this.dependencies;
+    const backup = `${paths.gitconfig}${GITCONFIG_BACKUP_SUFFIX}`;
+    const absent = `${paths.gitconfig}${GITCONFIG_ABSENT_SUFFIX}`;
+    if (
+      (await inspector.status(backup)) !== undefined ||
+      (await inspector.status(absent)) !== undefined
+    ) {
+      return false;
+    }
+    const result =
+      (await inspector.status(paths.gitconfig)) === undefined
+        ? await shell.run('/usr/bin/touch', [absent])
+        : await shell.run('/bin/cp', ['-p', paths.gitconfig, backup]);
+    if (result.exitCode !== 0) {
+      throw new Refusal({ code: 'backupFailed', detail: result.stderr.trim() });
+    }
+    return true;
+  }
+
+  private async routeOn(): Promise<void> {
+    const { gitConfig } = this.dependencies;
+    for (const prefix of PUSH_PREFIXES) {
+      await gitConfig.replaceAll(pushRouteKey(prefix), prefix);
+    }
+    if (!(await isPushRouteConfigured(gitConfig))) {
+      throw new Refusal({ code: 'routeNotOn' });
+    }
+  }
+
+  private async git(
+    cwd: string,
+    args: readonly string[],
+  ): Promise<{ ok: boolean; output: string }> {
+    const result = await this.dependencies.shell.run(this.dependencies.paths.git, args, { cwd });
+    return { ok: result.exitCode === 0, output: `${result.stdout}${result.stderr}` };
+  }
+
+  private async isGitOk(cwd: string, args: readonly string[]): Promise<boolean> {
+    const result = await this.git(cwd, args);
+    return result.ok;
+  }
+
+  private async isCommitted(directory: string, file: string, text: string): Promise<boolean> {
+    const isWritten = await this.dependencies.shell.writeText(path.join(directory, file), text);
+    // 同一秒重跑时 README 内容不变：允许空提交，推送照样要经网关
+    const commit = ['commit', '--quiet', '--allow-empty', '-m', `gitgator gate ${file}`];
+    return (
+      isWritten &&
+      (await this.isGitOk(directory, ['add', '--', file])) &&
+      (await this.isGitOk(directory, commit))
+    );
+  }
+
+  private gateFailure(step: NewCloneGateStep, detail: string): Refusal {
+    return new Refusal({ code: 'gateFailed', step, detail: detail.trim() });
+  }
+
+  /**
+   * 旧版 probe_push：推一次性分支 gg-probe-<秒>-<随机>，不动 canary 默认分支；推成功就删掉，
+   * 删不掉记进 left（新建空 canary 第一次推的分支会成为默认分支，删不掉，留着不影响）
+   */
+  private async probePush(
+    directory: string,
+    left: string[],
+  ): Promise<{ ok: boolean; output: string }> {
+    const seconds = String(Math.floor(this.dependencies.now().getTime() / MS_PER_SECOND));
+    const branch = `${PROBE_BRANCH_PREFIX}${seconds}-${randomBytes(RANDOM_BYTES).toString('hex')}`;
+    const push = await this.git(directory, [
+      'push',
+      '--quiet',
+      'origin',
+      `HEAD:refs/heads/${branch}`,
+    ]);
+    if (
+      push.ok &&
+      !(await this.isGitOk(directory, ['push', '--quiet', 'origin', `:refs/heads/${branch}`]))
+    ) {
+      left.push(branch);
+    }
+    return push;
+  }
+
+  /** 旧版 new_clone_gate：全新克隆不加任何参数推送——只靠全局改写与 helper 链接把推送送进网关 */
+  private async newCloneGate(
+    canary: string,
+    identity: Identity,
+    directory: string,
+  ): Promise<readonly string[]> {
+    const { paths, now } = this.dependencies;
+    const clone = await this.git('/', [
+      'clone',
+      '--quiet',
+      `${paths.upstreamBase}${canary}.git`,
+      directory,
+    ]);
+    if (!clone.ok) {
+      throw this.gateFailure('clone', clone.output);
+    }
+    await this.git(directory, ['config', 'user.name', identity.name]);
+    await this.git(directory, ['config', 'user.email', identity.email]);
+    const left: string[] = [];
+    const stamp = now().toISOString();
+    if (!(await this.isCommitted(directory, 'README.md', `gitgator gate ${stamp}\n`))) {
+      throw this.gateFailure('push', 'commit failed');
+    }
+    const push = await this.probePush(directory, left);
+    if (!push.ok) {
+      throw this.gateFailure('push', push.output);
+    }
+    if (!(await this.isCommitted(directory, 'key.txt', `${SAMPLE_SECRET}\n`))) {
+      throw this.gateFailure('secretAccepted', 'commit failed');
+    }
+    const secret = await this.probePush(directory, left);
+    if (secret.ok) {
+      throw this.gateFailure('secretAccepted', '');
+    }
+    if (!secret.output.includes(SCAN_MARK)) {
+      throw this.gateFailure('scanMarkMissing', secret.output);
+    }
+    return left;
+  }
+
+  private async runGate(canary: string, identity: Identity): Promise<readonly string[]> {
+    const { shell } = this.dependencies;
+    const made = await shell.run('/usr/bin/mktemp', ['-d', '-t', 'gg-clone']);
+    const parent = made.stdout.trim();
+    if (parent === '' || made.exitCode !== 0) {
+      throw this.gateFailure('clone', made.stderr);
+    }
+    try {
+      return await this.newCloneGate(canary, identity, path.join(parent, 'canary'));
+    } finally {
+      await shell.run('/bin/rm', ['-rf', '--', parent]);
+    }
+  }
+
+  async run(): Promise<StepSevenOutcome> {
+    const { store, paths, now } = this.dependencies;
+    try {
+      if (!(await this.isFile(path.join(paths.state, PREVIOUS_MARKER)))) {
+        throw new Refusal({ code: 'stageSixMissing' });
+      }
+      if (!(await this.isFile(path.join(paths.userHome, PROBE_MARKERS[1])))) {
+        throw new Refusal({ code: 'probeDenyMissing' });
+      }
+      const { slug, identity } = await this.loginCanary();
+      const isLinkCreated = await this.linkHelper();
+      const isBackupTaken = await this.backupGitconfig();
+      await this.routeOn();
+      const leftBranches = await this.runGate(slug, identity);
+      await store.writeFile(
+        path.join(paths.state, STAGE_MARKER),
+        `${now().toISOString()}\n`,
+        MARKER_MODE,
+      );
+      return { kind: 'done', isLinkCreated, isBackupTaken, leftBranches };
+    } catch (error) {
+      if (error instanceof Refusal) {
+        return { kind: 'refused', issue: error.issue };
+      }
+      throw error;
+    }
+  }
+}
