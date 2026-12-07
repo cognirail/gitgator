@@ -2,10 +2,18 @@ import type { ConfigIssue } from '../domain/config.ts';
 import type { RefuseReason } from '../domain/routing.ts';
 
 import type { Catalog } from './catalog.ts';
+import { renderChainIssueEn, renderGatewayCheckEn } from './gateway-check-en.ts';
+import { renderGatewayNoticeEn } from './gateway-en.ts';
 
 const CONFIG_FILE = '~/.config/gitgator/config';
 
 export const EN: Catalog = {
+  gatewayNotice: renderGatewayNoticeEn,
+  refusal: (notice) => `\n[gitgator] refused: ${renderGatewayNoticeEn(notice)}\n\n`,
+  warning: (notice) => `[gitgator] ${renderGatewayNoticeEn(notice)}\n`,
+  chainIssue: renderChainIssueEn,
+  gatewayCheck: renderGatewayCheckEn,
+
   configIssue(issue: ConfigIssue): string {
     switch (issue.code) {
       case 'malformedLine': {

@@ -1,0 +1,4 @@
+#!/usr/local/libexec/gitgator/runtime/node
+// 网关协议入口的启动器：安装后位于 <lib>/gitgator-serve，解释器是安装目录里校验过 SHASUMS 的 node。
+// 只加载同目录 src 下的入口；加载失败时 node 以非 0 退出，等同拒绝。
+import('./src/entry/gateway/serve.ts');

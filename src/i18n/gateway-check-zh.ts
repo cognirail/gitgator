@@ -1,0 +1,48 @@
+import type { GatewayCheckReport, TokenState } from '../domain/gateway-check-report.ts';
+import type { ChainIssue } from '../domain/trust-chain.ts';
+
+export function renderChainIssueZh(issue: ChainIssue): string {
+  switch (issue.code) {
+    case 'missing': {
+      return `缺失 ${issue.path}`;
+    }
+    case 'linkInLibrary': {
+      return `安装目录里不许有链接：${issue.path}`;
+    }
+    case 'writable': {
+      const mode = issue.mode.toString(8);
+      return `可被非 root 改写 ${issue.path}（uid=${String(issue.uid)} gid=${String(issue.gid)} mode=${mode}，来自 ${issue.via}）`;
+    }
+    case 'execPathFailed': {
+      return `取不到 ${issue.git} 的 exec-path`;
+    }
+  }
+}
+
+const TOKEN_FAILURES: Readonly<Record<Exclude<TokenState, 'ok'>, string>> = {
+  missing: '网关写令牌的认证头不在：重新登记写令牌',
+  rejected: '写令牌认证失败',
+  wrongScopes: '写令牌的 scope 不是 repo, workflow',
+};
+
+/** 每行一项；失败项以 FAIL 开头 */
+export function renderGatewayCheckZh(report: GatewayCheckReport): readonly string[] {
+  if (report.kind === 'chainFailed') {
+    return [
+      'FAIL 执行链校验未过',
+      ...report.issues.map((issue) => `  ${renderChainIssueZh(issue)}`),
+    ];
+  }
+  return [
+    ...report.unpinnedRepositories.map(
+      (repository) => `FAIL 网关缓存仓 ${repository} 的 hooksPath 未钉住`,
+    ),
+    `网关缓存仓 ${String(report.repositoryCount)} 个`,
+    ...(report.token === 'ok' ? [] : [`FAIL ${TOKEN_FAILURES[report.token]}`]),
+    ...(report.pendingRevoke === 0
+      ? []
+      : [
+          `FAIL 还有 ${String(report.pendingRevoke)} 枚旧写令牌未失效：到 https://github.com/settings/tokens 删掉旧的 gitgator`,
+        ]),
+  ];
+}

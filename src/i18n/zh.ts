@@ -2,10 +2,18 @@ import type { ConfigIssue } from '../domain/config.ts';
 import type { RefuseReason } from '../domain/routing.ts';
 
 import type { Catalog } from './catalog.ts';
+import { renderChainIssueZh, renderGatewayCheckZh } from './gateway-check-zh.ts';
+import { renderGatewayNoticeZh } from './gateway-zh.ts';
 
 const CONFIG_FILE = '~/.config/gitgator/config';
 
 export const ZH: Catalog = {
+  gatewayNotice: renderGatewayNoticeZh,
+  refusal: (notice) => `\n[gitgator] 拒绝：${renderGatewayNoticeZh(notice)}\n\n`,
+  warning: (notice) => `[gitgator] ${renderGatewayNoticeZh(notice)}\n`,
+  chainIssue: renderChainIssueZh,
+  gatewayCheck: renderGatewayCheckZh,
+
   configIssue(issue: ConfigIssue): string {
     switch (issue.code) {
       case 'malformedLine': {

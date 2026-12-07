@@ -6,6 +6,7 @@ import path from 'node:path';
 import { after, before, test } from 'node:test';
 
 import { FileNotFoundError } from '../port/file-system.ts';
+import { OutputLimitError } from '../port/process-runner.ts';
 import { MemoryFileSystem } from '../testing/memory-file-system.ts';
 
 import { NodeFileSystem } from './node-file-system.ts';
@@ -53,7 +54,22 @@ void test('NodeProcessRunner passes stdin, captures output and exit code', async
     stdin: 'in',
     timeoutMs: 10_000,
   });
-  assert.deepEqual(result, { exitCode: 3, stdout: 'in', stderr: 'e', timedOut: false });
+  assert.equal(result.exitCode, 3);
+  assert.equal(result.stdout, 'in');
+  assert.deepEqual([...result.stdoutBytes], [...Buffer.from('in')]);
+  assert.equal(result.stderr, 'e');
+  assert.equal(result.timedOut, false);
+});
+
+void test('NodeProcessRunner kills the child and rejects when output exceeds the cap', async () => {
+  await assert.rejects(
+    new NodeProcessRunner().run(
+      process.execPath,
+      ['-e', 'process.stdout.write("x".repeat(1024 * 1024))'],
+      { timeoutMs: 10_000, maxOutputBytes: 1024 },
+    ),
+    OutputLimitError,
+  );
 });
 
 void test('NodeProcessRunner reports the exit of a child that never reads a large stdin', async () => {

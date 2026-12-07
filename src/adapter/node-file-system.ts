@@ -1,4 +1,4 @@
-import { lstat, readdir, readFile } from 'node:fs/promises';
+import { lstat, mkdir, readdir, readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 
 import {
@@ -36,6 +36,14 @@ export class NodeFileSystem implements FileSystem {
       })),
     );
     return entries.toSorted(compareEntryPaths);
+  }
+
+  async makeDirectory(directory: string): Promise<void> {
+    await mkdir(directory, { recursive: true });
+  }
+
+  async removeFile(filePath: string): Promise<void> {
+    await rm(filePath, { force: true });
   }
 }
 

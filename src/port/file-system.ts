@@ -14,6 +14,10 @@ export interface FileSystem {
   readBytes(path: string): Promise<Uint8Array>;
   /** 递归列出目录下所有条目（不跟随链接），按 compareEntryPaths 排序；目录不存在抛 FileNotFoundError */
   walk(directory: string): Promise<readonly DirectoryEntry[]>;
+  /** mkdir -p；已存在不报错 */
+  makeDirectory(path: string): Promise<void>;
+  /** 删文件；不存在不报错 */
+  removeFile(path: string): Promise<void>;
 }
 
 /** 按 UTF-16 码元比较，不随 locale 变 */

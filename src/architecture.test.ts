@@ -16,6 +16,8 @@ const ALLOWED = {
   app: ['domain', 'port', 'i18n', 'app'],
   adapter: ['domain', 'port', 'adapter'],
   testing: ['domain', 'port', 'testing'],
+  /** 组装：读 conf、接线 adapter 与用例、渲染输出、决定退出码 */
+  entry: ['domain', 'port', 'i18n', 'app', 'adapter', 'entry'],
 } as const satisfies Record<string, readonly string[]>;
 
 type Layer = keyof typeof ALLOWED;

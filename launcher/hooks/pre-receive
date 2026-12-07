@@ -1,0 +1,4 @@
+#!/usr/local/libexec/gitgator/runtime/node
+// 缓存仓 pre-receive 的启动器：安装后位于 <lib>/hooks/pre-receive（每个缓存仓的 core.hooksPath 指向 <lib>/hooks）。
+// 加载失败时 node 以非 0 退出，等同拒收。
+import('../src/entry/gateway/pre-receive.ts');

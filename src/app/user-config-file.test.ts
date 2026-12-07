@@ -29,6 +29,8 @@ void test('loadUserConfig wraps other read errors with the path and keeps the ca
     readText: () => Promise.reject(cause),
     readBytes: () => Promise.reject(cause),
     walk: () => Promise.reject(cause),
+    makeDirectory: () => Promise.reject(cause),
+    removeFile: () => Promise.reject(cause),
   };
   await assert.rejects(loadUserConfig(failing, PATH), (error: unknown) => {
     assert.ok(error instanceof Error);

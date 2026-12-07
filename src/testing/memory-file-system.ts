@@ -7,7 +7,9 @@ import {
 } from '../port/file-system.ts';
 
 export class MemoryFileSystem implements FileSystem {
-  private readonly files: ReadonlyMap<string, Uint8Array>;
+  private readonly files: Map<string, Uint8Array>;
+  /** makeDirectory 建过的目录，供断言 */
+  readonly createdDirectories = new Set<string>();
 
   constructor(files: Readonly<Record<string, string | Uint8Array>>) {
     this.files = new Map(
@@ -16,6 +18,20 @@ export class MemoryFileSystem implements FileSystem {
         typeof content === 'string' ? new TextEncoder().encode(content) : content,
       ]),
     );
+  }
+
+  hasFile(path: string): boolean {
+    return this.files.has(path);
+  }
+
+  makeDirectory(path: string): Promise<void> {
+    this.createdDirectories.add(path);
+    return Promise.resolve();
+  }
+
+  removeFile(path: string): Promise<void> {
+    this.files.delete(path);
+    return Promise.resolve();
   }
 
   async readText(path: string): Promise<string> {
