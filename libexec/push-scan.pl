@@ -99,9 +99,9 @@ sub git_lines {
   my $ok = open(my $fh, '-|', 'git', @args);
   open(STDIN, '<&', $saved) or die msg(q{scan.stdin_restore}, $!) . "\n";
   $ok or die msg(q{scan.git_start}, "@args", $!) . "\n";
-  my @out = <$fh>;
+  my @out = $opt->{nul} ? do { local $/ = "\0"; <$fh> } : <$fh>;
   close($fh) or die msg(q{scan.git_fail}, "@args", $? >> 8) . "\n";
-  chomp @out;
+  if ($opt->{nul}) { s/\0\z// for @out } else { chomp @out }
   return @out;
 }
 
@@ -253,7 +253,8 @@ if ($server) {
 
 # ---- 4. 本次新增的对象 ----
 my %seen;
-my @objects;     # [oid, path]
+my %new;         # 本次新增的对象
+my @objects;     # [oid, path]，同一对象在多条路径各一条
 my @boundary;    # 新提交的父提交里目的地已有的那些：它们上的同路径对象就是「目的地旧版本」
 for my $l (@ref_lines) {
   chomp $l;
@@ -273,7 +274,19 @@ for my $l (@ref_lines) {
       next;
     }
     my ($oid, $p) = split / /, $_, 2;
-    push @objects, [$oid, $p // ''] unless $seen{$oid}++;
+    $new{$oid} = 1;
+    push @objects, [$oid, $p // ''] unless $seen{"$oid\0" . ($p // '')}++;
+  }
+  # rev-list 同一对象只报第一次见到的路径：同一新对象出现在别的路径时，那条路径的 allow 与旧版本要另判，
+  # 否则先在 allow 路径或带旧行的路径出现，就能把同一份内容带到别处不被扫。逐个新提交与父提交比，补全 (对象, 路径)
+  my ($cf, $commits) = tempfile('push-scan-commits.XXXXXX', TMPDIR => 1, UNLINK => 1);
+  print $cf "$_\n" for git_lines({ stdin => $revs }, 'rev-list', '--stdin');
+  close $cf;
+  my @f = git_lines({ stdin => $commits, nul => 1 }, 'diff-tree', '--stdin', '-r', '-t', '-m', '--root', '--no-renames', '--no-commit-id', '-z');
+  while (@f >= 2) {
+    my ($meta, $p) = splice @f, 0, 2;
+    my $oid = (split / /, $meta)[3];
+    push @objects, [$oid, $p] if defined $oid && $new{$oid} && !$seen{"$oid\0$p"}++;
   }
 }
 exit 0 if !@objects && !@hits;

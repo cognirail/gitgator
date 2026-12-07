@@ -365,7 +365,7 @@ stage_files() { # stage_files <rev|WORKTREE> <目录>：程序取本仓该版本
   printf '%s\n' "${GG_LANG}" > "${d}/policy/lang" # 网关侧（serve、pre-receive、扫描器、check）的界面语言
   set +f
 }
-manifest_hash() { (cd "$1" && find . -type f | LC_ALL=C sort | xargs shasum -a 256 | shasum -a 256 | cut -c1-16); }
+manifest_hash() { (cd "$1" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 shasum -a 256 | shasum -a 256 | cut -c1-16); }
 activate_from() { # activate_from <暂存目录> <确认的哈希>：root 先拷进 root 所有的暂存区再重算，等于确认值才替换
   local from="$1" want="$2" st="${STATE}/staging"
   rm -rf "${st}" && mkdir -p "${st}" && cp -R "${from}/." "${st}/"

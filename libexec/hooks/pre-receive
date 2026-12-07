@@ -69,10 +69,10 @@ stage=identity
 want="$(head -n1 "${lib}/policy/identity")"
 while read -r old new ref; do
   [[ ${new} =~ ${zero} ]] && continue
-  log="$("${git}" log --format='%h %an <%ae> | %cn <%ce>' "${new}" --not --all)" || fail "$(msg recv.main.7 "${ref}")"
+  # 字段用 \037 分隔：身份里带分隔符会多出字段，NF != 3 直接算不符（不能靠在名字里嵌分隔符凑出相等）
+  log="$("${git}" log --format='%h%x1f%an <%ae>%x1f%cn <%ce>' "${new}" --not --all)" || fail "$(msg recv.main.7 "${ref}")"
   [[ -z ${log} ]] || commits=$((commits + $(grep -c '' <<< "${log}")))
-  bad="$(printf '%s\n' "${log}" |
-    awk -F ' \\| ' -v w="${want}" '{ split($1, a, " "); id = substr($1, length(a[1]) + 2); if (id != w || $2 != w) print }')"
+  bad="$(printf '%s\n' "${log}" | awk -F '\037' -v w="${want}" 'NF && (NF != 3 || $2 != w || $3 != w)' | sed $'s/\037/ | /g')"
   [[ -z ${bad} ]] || fail "$(msg recv.main.8 "${ref}" "${want}" "${bad}")"
 done <<< "${input}"
 

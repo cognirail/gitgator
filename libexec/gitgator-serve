@@ -11,7 +11,8 @@
 #          不合格就拒，不建任何目录，报错只回显转义后的原值。规范化标识（小写 owner/repo）经 GITGATOR_SLUG
 #          传给 pre-receive，扫描器、allow、转推都用它；原大小写的 owner/repo 经 GITGATOR_NAME 只用于显示（日志、拦截输出）
 #        3 首次见到就建缓存仓 repos/github.com/<owner>/<repo>.git（钉 core.hooksPath，HEAD 跟 GitHub 默认分支）
-#        4 预检：pre-receive、扫描器、policy 全在；hooksPath 钉住；conf 要求时校验执行链只有 root 可写；任一不满足 exit 1
+#        预检在第 2 步之前：conf 要求时执行链只有 root 可写（没过则任何模式都拒，check 只报这一条）；
+#          pre-receive、扫描器、policy 全在。4 缓存仓 hooksPath 钉住。任一不满足 exit 1
 #        5 从 GitHub 刷新缓存（GitHub 是唯一事实源）；fork 仓再把上游分支拉到 refs/upstream/*（身份校验豁免这些提交），
 #          查不到上游就清空 refs/upstream/*（不豁免）；再 exec git receive-pack（refs/upstream 对客户端隐藏）
 #        check 模式：交给 gitgator-check，只输出布尔与计数
@@ -44,10 +45,20 @@ case "${mode}" in
   receive | visibility) (($# == 2)) || fail "$(msg serve.main.2 "${mode}")" ;;
   *) fail "$(msg serve.main.3 "$(q "${mode}")")" ;;
 esac
+# 执行链没过：任何模式都不再执行链上的程序、不带凭据联网；check 只报这一条
+if ((chain != 0)); then
+  [[ ${mode} == check ]] && { echo "FAIL $(msg check.main.1 "${here}" "${here}")"; exit 1; }
+  fail "$(msg serve.main.9)"
+fi
 export HOME="${GG_HOME}" PATH="${GG_PATH}" GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0
 git="${GG_GIT}"
 
 [[ ${mode} == check ]] && exec /bin/bash "${here}/gitgator-check" "${here}"
+# 部件预检在任何带凭据的动作（visibility 问 API、首次建缓存仓 ls-remote）之前
+for f in hooks/pre-receive push-scan.pl gitgator-chain gitgator-check policy/keywords policy/allow policy/identity policy/owners; do
+  [[ -s ${here}/${f} ]] || fail "$(msg serve.main.6 "${f}")"
+done
+[[ -x ${here}/hooks/pre-receive ]] || fail "$(msg serve.main.7)"
 
 # 2 仓标识 → slug（小写 owner/repo）与 repo（缓存仓路径）
 target() {
@@ -83,13 +94,8 @@ if [[ ! -d ${repo} ]]; then
   [[ -z ${head} ]] || "${git}" -C "${repo}" symbolic-ref HEAD "${head}" || fail "$(msg serve.main.5)"
 fi
 
-# 4 预检
-for f in hooks/pre-receive push-scan.pl gitgator-chain gitgator-check policy/keywords policy/allow policy/identity policy/owners; do
-  [[ -s ${here}/${f} ]] || fail "$(msg serve.main.6 "${f}")"
-done
-[[ -x ${here}/hooks/pre-receive ]] || fail "$(msg serve.main.7)"
+# 4 缓存仓 hooksPath 钉住（部件与执行链已在前面核过）
 [[ $("${git}" -C "${repo}" config --get core.hooksPath) == "${here}/hooks" ]] || fail "$(msg serve.main.8 "${repo}" "${here}")"
-((chain == 0)) || fail "$(msg serve.main.9)"
 
 # 5 刷新缓存后交给 git：receive-pack 向客户端通告的就是 GitHub 当前的 refs
 net=(-c http.lowSpeedLimit=1 -c http.lowSpeedTime=15)
