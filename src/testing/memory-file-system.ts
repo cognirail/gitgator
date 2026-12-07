@@ -37,7 +37,10 @@ export class MemoryFileSystem implements FileSystem {
         addWithParents(entries, path.slice(prefix.length));
       }
     }
-    return Promise.resolve(entries.values().toArray().toSorted(compareEntryPaths));
+    // 内存里只有文件，目录由文件推出：前缀下一个文件都没有，就等同目录不存在
+    return entries.size === 0
+      ? Promise.reject(new FileNotFoundError(directory))
+      : Promise.resolve(entries.values().toArray().toSorted(compareEntryPaths));
   }
 }
 

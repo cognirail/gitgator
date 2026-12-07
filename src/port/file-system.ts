@@ -12,7 +12,7 @@ export interface FileSystem {
   /** 文件不存在时抛 FileNotFoundError，其余错误原样抛 */
   readText(path: string): Promise<string>;
   readBytes(path: string): Promise<Uint8Array>;
-  /** 递归列出目录下所有条目（不跟随链接），按 compareEntryPaths 排序 */
+  /** 递归列出目录下所有条目（不跟随链接），按 compareEntryPaths 排序；目录不存在抛 FileNotFoundError */
   walk(directory: string): Promise<readonly DirectoryEntry[]>;
 }
 

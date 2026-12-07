@@ -19,6 +19,7 @@ void test('parseIdentity rejects identities the gateway cannot compare safely', 
     'Ha|lo <halo@example.com>',
     'Halo\u{7} <halo@example.com>',
     '<halo@example.com>',
+    '  Halo <halo@example.com>',
     'Halo <halo @example.com>',
   ];
   for (const text of rejected) {

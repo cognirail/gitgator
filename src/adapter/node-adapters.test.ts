@@ -6,6 +6,7 @@ import path from 'node:path';
 import { after, before, test } from 'node:test';
 
 import { FileNotFoundError } from '../port/file-system.ts';
+import { MemoryFileSystem } from '../testing/memory-file-system.ts';
 
 import { NodeFileSystem } from './node-file-system.ts';
 import { NodeProcessRunner } from './node-process-runner.ts';
@@ -28,6 +29,11 @@ void test('NodeFileSystem reads text and maps ENOENT to FileNotFoundError', asyn
   const fileSystem = new NodeFileSystem();
   assert.equal(await fileSystem.readText(path.join(root, 'a.txt')), 'hello');
   await assert.rejects(fileSystem.readText(path.join(root, 'missing')), FileNotFoundError);
+});
+
+void test('walk of a missing directory throws FileNotFoundError in both the real and the memory file system', async () => {
+  await assert.rejects(new NodeFileSystem().walk(path.join(root, 'missing')), FileNotFoundError);
+  await assert.rejects(new MemoryFileSystem({ '/a/x': '1' }).walk('/b'), FileNotFoundError);
 });
 
 void test('NodeFileSystem walks recursively, sorted, without following links', async () => {

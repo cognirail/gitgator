@@ -23,7 +23,12 @@ export class NodeFileSystem implements FileSystem {
   }
 
   async walk(directory: string): Promise<readonly DirectoryEntry[]> {
-    const names = await readdir(directory, { recursive: true });
+    let names: string[];
+    try {
+      names = await readdir(directory, { recursive: true });
+    } catch (error) {
+      throw isNotFound(error) ? new FileNotFoundError(directory, { cause: error }) : error;
+    }
     const entries = await Promise.all(
       names.map(async (name) => ({
         path: name.split(path.sep).join('/'),
