@@ -665,6 +665,14 @@ out="$("${cli}" doctor 2>&1)" && ok "显式 pushurl 指向 pass_hosts：check �
 out="$("${cli}" doctor 2>&1)" && ko "指向拒推主机的显式 pushurl 过了 check" || { grep -qF -- "$(M gg.route_label.7)" <<< "${out}" && ok "显式 pushurl 指向拒推主机：check 报 FAIL 并标拒推" || ko "拒推主机标签不对：${out}"; }
 "${GIT}" -C "${m}" config --unset remote.origin.pushurl
 expect "去掉 pushurl 后 check ok" "${cli}" doctor
+"${GIT}" -C "${m}" config user.email someone@corp.example # 仓内身份覆盖了全局：真提交会被网关拒
+out="$("${cli}" doctor 2>&1)" && ko "身份与网关不符没被 check 报出" || { grep -qF -- "$(M gg.ident_check.2 "${m}" 'alice <someone@corp.example>' "${ME}")" <<< "${out}" && ok "check：GitHub 仓的提交身份与网关不符报 FAIL" || ko "身份不符输出不对：${out}"; }
+expect "身份不符附修法" grep -qF -- "$(M gg.ident_check.3 alice alice@users.noreply.github.com)" <<< "${out}"
+"${GIT}" -C "${m}" remote set-url origin git@code.example.com:team/mixed.git # 只推放行 host 的仓：身份不归网关管
+expect "非 GitHub 仓的身份不查" "${cli}" doctor
+"${GIT}" -C "${m}" remote set-url origin git@github.com:alice/mixed.git
+"${GIT}" -C "${m}" config --unset user.email
+expect "仓内身份去掉后 check ok" "${cli}" doctor
 bc="${T}/work/broken-config" && "${GIT}" init --quiet "${bc}" && printf '[remote "origin"\n' >> "${bc}/.git/config" # 配置坏了：列 remote 出错
 out="$("${cli}" doctor 2>&1)" && ko "本地仓读出错仍 check ok" || { grep -qF -- "$(M gg.cmd_doctor.9 "$(M gg.repo_routes.1 "${bc}" '')")" <<< "${out}" && ok "check：列 remote / 读推送地址出错报 FAIL" || ko "枚举出错拒因不对：${out}"; }
 rm -rf "${bc}"
