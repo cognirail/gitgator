@@ -1,0 +1,83 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { parseConfig, type ConfigIssue } from './config.ts';
+
+const REQUIRED = [
+  'owners = HaloXie Cognirail',
+  'login = HaloXie',
+  'identity = Halo <halo@example.com>',
+];
+
+function parseLines(...extra: string[]): ReturnType<typeof parseConfig> {
+  return parseConfig([...REQUIRED, ...extra].join('\n'));
+}
+
+function issuesOf(result: ReturnType<typeof parseConfig>): readonly ConfigIssue[] {
+  return result.ok ? [] : result.issues;
+}
+
+void test('parseConfig fills defaults when only required keys are present', () => {
+  const result = parseLines('# comment', '');
+  assert.ok(result.ok);
+  assert.deepEqual(result.config, {
+    owners: ['HaloXie', 'Cognirail'],
+    login: 'HaloXie',
+    identity: { name: 'Halo', email: 'halo@example.com' },
+    language: 'zh',
+    scanRoot: undefined,
+    refuseRemoteHosts: [],
+    passHosts: undefined,
+    canaries: [],
+  });
+});
+
+void test('parseConfig keeps an empty pass_hosts as asked-and-none, and lowercases hosts', () => {
+  const empty = parseLines('pass_hosts =');
+  assert.ok(empty.ok);
+  assert.deepEqual(empty.config.passHosts, []);
+  const listed = parseLines('pass_hosts = GitLab.Example.com *.corp.net');
+  assert.ok(listed.ok);
+  assert.deepEqual(listed.config.passHosts, ['gitlab.example.com', '*.corp.net']);
+});
+
+void test('parseConfig: a repeated key takes the last value', () => {
+  const result = parseLines('lang = zh', 'lang = en');
+  assert.ok(result.ok);
+  assert.equal(result.config.language, 'en');
+});
+
+void test('parseConfig reports line-level issues with line numbers', () => {
+  assert.deepEqual(issuesOf(parseLines('no separator', 'color = red', 'lang = fr')), [
+    { code: 'malformedLine', line: 4, text: 'no separator' },
+    { code: 'unknownKey', line: 5, key: 'color' },
+    { code: 'invalidValue', line: 6, key: 'lang', value: 'fr' },
+  ]);
+});
+
+void test('parseConfig reports missing required keys', () => {
+  assert.deepEqual(issuesOf(parseConfig('owners = a')), [
+    { code: 'missingRequired', keys: ['login', 'identity'] },
+  ]);
+});
+
+void test('parseConfig enforces cross-key rules', () => {
+  const cases = [
+    [['login = someone'], [{ code: 'loginNotOwner', login: 'someone' }]],
+    [['pass_hosts = *.com'], [{ code: 'passHostMatchesGithub', pattern: '*.com' }]],
+    [['canary = other/c'], [{ code: 'canaryOwnerNotListed', canary: 'other/c' }]],
+    [['canary = haloxie/a HaloXie/b'], [{ code: 'duplicateCanaryOwner', owner: 'HaloXie' }]],
+  ] as const;
+  for (const [extra, expected] of cases) {
+    assert.deepEqual(issuesOf(parseLines(...extra)), expected, extra.join(' '));
+  }
+});
+
+void test('parseConfig validates scan_root shape', () => {
+  for (const value of ['~', '~/code', '/abs/path']) {
+    assert.ok(parseLines(`scan_root = ${value}`).ok, value);
+  }
+  for (const value of ['relative', '~other/x']) {
+    assert.equal(parseLines(`scan_root = ${value}`).ok, false, value);
+  }
+});

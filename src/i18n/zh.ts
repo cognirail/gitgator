@@ -1,0 +1,69 @@
+import type { ConfigIssue } from '../domain/config.ts';
+import type { RefuseReason } from '../domain/routing.ts';
+
+import type { Catalog } from './catalog.ts';
+
+const CONFIG_FILE = '~/.config/gitgator/config';
+
+export const ZH: Catalog = {
+  configIssue(issue: ConfigIssue): string {
+    switch (issue.code) {
+      case 'malformedLine': {
+        return `${CONFIG_FILE} 第 ${issue.line} 行不是 key = value：${issue.text}`;
+      }
+      case 'unknownKey': {
+        return `${CONFIG_FILE} 第 ${issue.line} 行的键 ${issue.key} 不认识`;
+      }
+      case 'invalidValue': {
+        return `${CONFIG_FILE} 第 ${issue.line} 行 ${issue.key} 的值不合格：${issue.value}`;
+      }
+      case 'missingRequired': {
+        return `${CONFIG_FILE} 缺必填键：${issue.keys.join('、')}`;
+      }
+      case 'loginNotOwner': {
+        return `login ${issue.login} 不在 owners 里`;
+      }
+      case 'passHostMatchesGithub': {
+        return `pass_hosts 的 ${issue.pattern} 会匹配 github.com：GitHub 只能经网关`;
+      }
+      case 'canaryOwnerNotListed': {
+        return `canary ${issue.canary} 的 owner 不在 owners 里`;
+      }
+      case 'duplicateCanaryOwner': {
+        return `owner ${issue.owner} 配了不止一个 canary`;
+      }
+    }
+  },
+
+  refuseReason(reason: RefuseReason): string {
+    switch (reason.code) {
+      case 'unparseable': {
+        return `认不出的推送地址：${reason.url}`;
+      }
+      case 'invalidGithubPath': {
+        return `认不出的 GitHub 仓：${reason.url}`;
+      }
+      case 'siblingRemoteRefused': {
+        return `本仓还有 ${reason.host} 的 remote，按 refuse_remote_hosts 拒推 GitHub`;
+      }
+      case 'ownerNotAllowed': {
+        return `${reason.owner} 不在 owners：gitGator 只经网关写 owners 里的 GitHub 仓`;
+      }
+      case 'sshCommandUnsafe': {
+        return `${reason.source} 的 SSH 命令带引号或 shell 元字符：核不了 ${reason.host} 的实际目的地，不放行`;
+      }
+      case 'sshCommandNotSsh': {
+        return `${reason.source} 的 SSH 命令不是 ssh，核不了 ${reason.host} 的实际目的地，不放行`;
+      }
+      case 'sshUnresolved': {
+        return `ssh -G 解析不出 ${reason.host} 的实际目的地，不放行`;
+      }
+      case 'sshAliasToGithub': {
+        return `${reason.host} 经 SSH 配置实际连到 ${reason.destination}：GitHub 只经网关，不能走放行分支`;
+      }
+      case 'hostNotAllowed': {
+        return `${reason.host} 不在放行名单：要放行就在 ${CONFIG_FILE} 的 pass_hosts 加上它`;
+      }
+    }
+  },
+};

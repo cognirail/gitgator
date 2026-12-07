@@ -1,0 +1,101 @@
+// 推送分流判据：github.com → 网关；放行名单命中 → 原样推送；其余 → 拒绝。真推送与自检共用这一份。
+import {
+  GITHUB_HOST,
+  isSameOwner,
+  parseGithubRepository,
+  type GithubRepository,
+} from './github.ts';
+import { isHostMatch } from './host-pattern.ts';
+import { parseRemoteUrl, redactRemoteUrl, type RemoteUrl } from './remote-url.ts';
+
+export interface RoutingPolicy {
+  readonly owners: readonly string[];
+  readonly passHosts: readonly string[];
+  /** 仓里同时有这些主机的 remote 时拒推 GitHub（防手滑） */
+  readonly refuseRemoteHosts: readonly string[];
+}
+
+export type RefuseReason =
+  | { readonly code: 'unparseable'; readonly url: string }
+  | { readonly code: 'invalidGithubPath'; readonly url: string }
+  | { readonly code: 'siblingRemoteRefused'; readonly host: string }
+  | { readonly code: 'ownerNotAllowed'; readonly owner: string }
+  | { readonly code: 'sshCommandUnsafe'; readonly source: string; readonly host: string }
+  | { readonly code: 'sshCommandNotSsh'; readonly source: string; readonly host: string }
+  | { readonly code: 'sshUnresolved'; readonly host: string }
+  | { readonly code: 'sshAliasToGithub'; readonly host: string; readonly destination: string }
+  | { readonly code: 'hostNotAllowed'; readonly host: string };
+
+export type Route =
+  | { readonly kind: 'gateway'; readonly repository: GithubRepository }
+  | { readonly kind: 'pass'; readonly remote: RemoteUrl; readonly pattern: string }
+  | { readonly kind: 'refuse'; readonly reason: RefuseReason };
+
+/** 放行名单命中、但走 ssh：别名可能指到 GitHub，要按 ssh 实际连到的主机再判一次 */
+export interface PendingSshCheck {
+  readonly kind: 'sshCheck';
+  readonly remote: RemoteUrl;
+  readonly pattern: string;
+}
+
+/** siblingRemoteUrls：同一个仓里所有 remote 的 url 与 pushurl */
+export function classifyRemote(
+  url: string,
+  policy: RoutingPolicy,
+  siblingRemoteUrls: readonly string[],
+): Route | PendingSshCheck {
+  const remote = parseRemoteUrl(url);
+  if (remote === undefined) {
+    return refuse({ code: 'unparseable', url: redactRemoteUrl(url) });
+  }
+  if (remote.host === GITHUB_HOST) {
+    return classifyGithub(url, remote, policy, siblingRemoteUrls);
+  }
+  const pattern = policy.passHosts.find((candidate) => isHostMatch(candidate, remote.host));
+  if (pattern === undefined) {
+    return refuse({ code: 'hostNotAllowed', host: remote.host });
+  }
+  return {
+    kind: remote.scheme === 'ssh' || remote.scheme === 'scp' ? 'sshCheck' : 'pass',
+    remote,
+    pattern,
+  };
+}
+
+function classifyGithub(
+  url: string,
+  remote: RemoteUrl,
+  policy: RoutingPolicy,
+  siblingRemoteUrls: readonly string[],
+): Route {
+  const repository = parseGithubRepository(trimPath(remote.path));
+  if (repository === undefined) {
+    return refuse({ code: 'invalidGithubPath', url: redactRemoteUrl(url) });
+  }
+  const sibling = policy.refuseRemoteHosts.find((host) =>
+    siblingRemoteUrls.some((siblingUrl) => siblingUrl.toLowerCase().includes(host.toLowerCase())),
+  );
+  if (sibling !== undefined) {
+    return refuse({ code: 'siblingRemoteRefused', host: sibling });
+  }
+  return policy.owners.some((owner) => isSameOwner(owner, repository.owner))
+    ? { kind: 'gateway', repository }
+    : refuse({ code: 'ownerNotAllowed', owner: repository.owner });
+}
+
+/** ssh 解析出的实际主机名指到 GitHub 就拒，否则放行 */
+export function settleSshCheck(check: PendingSshCheck, destination: string): Route {
+  const host = destination.toLowerCase();
+  return host === GITHUB_HOST || host.endsWith(`.${GITHUB_HOST}`)
+    ? refuse({ code: 'sshAliasToGithub', host: check.remote.host, destination: host })
+    : { kind: 'pass', remote: check.remote, pattern: check.pattern };
+}
+
+function trimPath(path: string): string {
+  const withoutLead = path.startsWith('/') ? path.slice(1) : path;
+  return withoutLead.endsWith('/') ? withoutLead.slice(0, -1) : withoutLead;
+}
+
+function refuse(reason: RefuseReason): Route {
+  return { kind: 'refuse', reason };
+}
