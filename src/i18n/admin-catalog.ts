@@ -34,7 +34,7 @@ export type FailedReadGate = Exclude<ReadGateVerdict, { ok: true }>;
 export type CliMessage =
   | { readonly key: 'unknownCommand'; readonly name: string }
   | { readonly key: 'exporting'; readonly revision: string }
-  | { readonly key: 'confirmActivate'; readonly hash: string }
+  | { readonly key: 'confirmActivate' }
   | { readonly key: 'notActivated' }
   | { readonly key: 'alreadyActive'; readonly entry: string }
   | { readonly key: 'saved'; readonly file: string; readonly entry: string }

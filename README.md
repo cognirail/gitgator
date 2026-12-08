@@ -40,7 +40,7 @@ git fetch / pull / clone → straight to GitHub over HTTPS with a per-owner read
 ```
 
 - The write token lives only in `/Users/gitgator`; your account can't read it.
-- Gateway code and rules live in a root-owned release directory behind the fixed entry `/usr/local/libexec/gitgator`. Every change is exported by you, shown as a diff with a manifest hash, and activated with `sudo -k` only if root recomputes the same hash.
+- Gateway code and rules live in a root-owned release directory behind the fixed entry `/usr/local/libexec/gitgator`. Every change is exported by you, shown as the commit and its subject line, and activated with `sudo -k` only if root recomputes the same manifest hash.
 - Client-side tricks don't help: `--no-verify`, another `core.hooksPath`, a GUI client. If an agent deletes the push rewrite or the helper, pushes to GitHub still fail for lack of credentials, and `gitgator doctor` reports it.
 - When in doubt it fails closed: stale cache, GitHub rejection, network trouble, unknown visibility (treated as public).
 
@@ -72,7 +72,7 @@ Upgrading from the old bash version: follow "从旧版迁移" in [docs/manual.md
 ## Daily use
 
 1. **Push as usual.** New clones and existing repos need no setup.
-2. **Blocked by a false positive?** The rejection prints a ready-to-run `gitgator allow add …`; run it, check the diff, confirm, enter your password. Add keywords or pass hosts the same way with `gitgator keywords add <word>` and `gitgator pass add <host>`.
+2. **Blocked by a false positive?** The rejection prints a ready-to-run `gitgator allow add …`; run it, check the commit, confirm, enter your password. Add keywords or pass hosts the same way with `gitgator keywords add <word>` and `gitgator pass add <host>`.
 3. **Check health:** `gitgator doctor` (`gitgator doctor --fix` offers to repair what it can, asking first).
 4. **See recent pushes:** `gitgator log` merges the gateway log and your routing log.
 

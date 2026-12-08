@@ -42,8 +42,6 @@ export interface DailyPorts {
   readonly rememberSource: (checkout: string) => Promise<void>;
   /** 从 repository（已解析的源 checkout）导出 revision 并暂存 */
   readonly stage: (revision: string, repository: string) => Promise<UpdateOutcome>;
-  /** 已装版本 vs 暂存目录的 diff 文本；首装没有已装版本时为空 */
-  readonly difference: (staging: string) => Promise<string>;
   readonly removeStaging: (staging: string) => Promise<void>;
   readonly probe: (config: UserConfig, want: ProbeWant) => Promise<ProbeOutcomeReport>;
   readonly readToken: (config: UserConfig, askToken: AskToken) => Promise<ReadTokenOutcome>;
@@ -151,19 +149,10 @@ export async function stageAndActivate(
     spinner.stop(false, catalog.updateIssue(outcome.issue));
     return 1;
   }
-  spinner.stop(true, outcome.commit);
+  // 激活前只给人看 commit 与说明首行：diff 太大，终端里也没人读；哈希由 root 侧复算比对
+  spinner.stop(true, `${outcome.commit} ${outcome.subject}`);
   try {
-    const difference = await ports.difference(outcome.staging);
-    if (difference !== '') {
-      context.write(difference.endsWith('\n') ? difference : `${difference}\n`);
-    }
-    context.write(`hash   ${outcome.hash}\ncommit ${outcome.commit}\n`);
-    if (
-      !(await context.prompter.confirm(
-        catalog.cliMessage({ key: 'confirmActivate', hash: outcome.hash }),
-        false,
-      ))
-    ) {
+    if (!(await context.prompter.confirm(catalog.cliMessage({ key: 'confirmActivate' }), false))) {
       context.prompter.note('info', catalog.cliMessage({ key: 'notActivated' }));
       return 1;
     }

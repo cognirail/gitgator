@@ -1132,7 +1132,7 @@ export const ADMIN_ZH: AdminTexts = {
         return `导出 ${message.revision}`;
       }
       case 'confirmActivate': {
-        return `激活 ${message.hash}？`;
+        return '激活这个提交？';
       }
       case 'notActivated': {
         return '没有激活';

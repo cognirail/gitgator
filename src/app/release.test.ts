@@ -148,6 +148,7 @@ interface Staged {
   readonly staging: string;
   readonly hash: string;
   readonly commit: string;
+  readonly subject: string;
 }
 
 async function staged(w: World): Promise<Staged> {
@@ -177,8 +178,10 @@ function mode(file: string): number {
 
 void test('update：只导出提交里的 src 与启动器，配上 policy 与下载包，给出 16 位哈希', async () => {
   const w = world();
-  const { staging, hash } = await staged(w);
+  const { staging, hash, subject } = await staged(w);
   assert.match(hash, /^[0-9a-f]{16}$/);
+  // 激活前给人看的说明首行取自真 git
+  assert.equal(subject, 'init');
   assert.equal(path.dirname(staging), path.join(w.root, 'tmp'));
   for (const file of [
     'gitgator-serve',

@@ -1274,7 +1274,7 @@ export const ADMIN_EN: AdminTexts = {
         return `export ${message.revision}`;
       }
       case 'confirmActivate': {
-        return `Activate ${message.hash}?`;
+        return 'Activate this commit?';
       }
       case 'notActivated': {
         return 'Not activated';

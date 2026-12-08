@@ -40,7 +40,7 @@ git fetch / pull / clone → 经 HTTPS 直连 GitHub，用 Keychain 里按 owner
 ```
 
 - 写令牌只在 `/Users/gitgator`，你的账号读不到。
-- 网关代码与规则在 root 所有的版本目录里，经固定入口 `/usr/local/libexec/gitgator` 访问。每次改动都由你导出、展示差异与清单哈希，`sudo -k` 激活时 root 重算出同一个哈希才生效。
+- 网关代码与规则在 root 所有的版本目录里，经固定入口 `/usr/local/libexec/gitgator` 访问。每次改动都由你导出、展示提交与说明首行，`sudo -k` 激活时 root 重算出同一个清单哈希才生效。
 - 客户端手段没用：`--no-verify`、换 `core.hooksPath`、GUI 客户端。agent 删掉推送改写或 helper，推 GitHub 仍因没有凭据失败，`gitgator doctor` 会报出。
 - 拿不准就拒（fail closed）：缓存落后、GitHub 拒收、网络故障、可见性不明（按公开处理）。
 
@@ -72,7 +72,7 @@ mise exec -- node src/entry/cli/main.ts install   # 第 1–3 步（语言、配
 ## 日常
 
 1. **照常推送。** 新 clone 的仓和已有的仓都不用设置。
-2. **被误报拦了？** 拒绝输出里有现成的 `gitgator allow add …`；照抄执行，核对差异、确认、输密码。加关键字、加放行 host 同样一步：`gitgator keywords add <词>`、`gitgator pass add <host>`。
+2. **被误报拦了？** 拒绝输出里有现成的 `gitgator allow add …`；照抄执行，核对提交、确认、输密码。加关键字、加放行 host 同样一步：`gitgator keywords add <词>`、`gitgator pass add <host>`。
 3. **自检：** `gitgator doctor`（`gitgator doctor --fix` 逐项问过后修能自动修的）。
 4. **看最近的推送：** `gitgator log` 把网关日志和你的分流日志合在一起。
 

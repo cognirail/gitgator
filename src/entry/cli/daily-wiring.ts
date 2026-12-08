@@ -25,18 +25,12 @@ import { loadUserConfig } from '../../app/user-config-file.ts';
 import { parseAdminLine } from '../../domain/admin-protocol.ts';
 import { withSourceLine, type UserConfig } from '../../domain/config.ts';
 import { GATEWAY_ACCOUNT } from '../../domain/gateway-account.ts';
-import { GATEWAY_CONFIG_FILE } from '../../domain/gateway-config.ts';
 import { GITHUB_HOST } from '../../domain/github.ts';
 import { formatIdentity } from '../../domain/identity.ts';
 import { PRODUCTION_GATEWAY_CONFIG, PRODUCTION_LAYOUT } from '../../domain/install-layout.ts';
 import { isNodeArchitecture, isPinnedArchive, nodeArchive } from '../../domain/node-runtime.ts';
 import { isReadRouteOn } from '../../domain/read-route.ts';
-import {
-  NODE_ARCHIVE_FILE,
-  POLICY_DIRECTORY,
-  RELEASE_STATE_FILE,
-  RUNTIME_NODE,
-} from '../../domain/release.ts';
+import { POLICY_DIRECTORY, RELEASE_STATE_FILE } from '../../domain/release.ts';
 import type { PushAttempt } from '../../port/canary-push.ts';
 import type { GithubContents } from '../../port/github-contents.ts';
 import type { LocalFiles } from '../../port/local-files.ts';
@@ -63,9 +57,6 @@ const CHECK_TIMEOUT_MS = 120_000;
 const SHORT_TIMEOUT_MS = 10_000;
 /** 你的配置文件：只给你自己读写 */
 const CONFIG_FILE_MODE = 0o600;
-const DIFF_TIMEOUT_MS = 60_000;
-/** 源码与策略全量差异也远小于此；超了 runner 会抛，宁可报错不截断 */
-const DIFF_MAX_BYTES = 64 * 1024 * 1024;
 const NOT_FOUND = 404;
 
 function now(): Date {
@@ -300,23 +291,6 @@ function stage(context: CliContext): DailyPorts['stage'] {
   };
 }
 
-/** 旧版 U.5：已装版本 vs 暂存目录（只展示，diff 退出码不参与判断）；首装没有已装版本，不比 */
-async function difference(context: CliContext, staging: string): Promise<string> {
-  const installed = PRODUCTION_LAYOUT.entry;
-  if ((await new NodePathInspector().realPath(installed)) === undefined) {
-    return '';
-  }
-  const excluded = [GATEWAY_CONFIG_FILE, path.dirname(RUNTIME_NODE), NODE_ARCHIVE_FILE].flatMap(
-    (name) => ['-x', name],
-  );
-  const result = await context.runner.run(
-    '/usr/bin/diff',
-    ['-ru', ...excluded, `${installed}/`, staging],
-    { timeoutMs: DIFF_TIMEOUT_MS, maxOutputBytes: DIFF_MAX_BYTES },
-  );
-  return result.stdout;
-}
-
 /** writes：probe 与 read-token 的写端口，默认生产；install --dry-run 传记录器 */
 export function productionPorts(
   context: CliContext,
@@ -344,7 +318,6 @@ export function productionPorts(
       }
     },
     stage: stage(context),
-    difference: (staging) => difference(context, staging),
     removeStaging: (staging) => new NodeReleaseStore(false).removeTree(staging),
     probe: probe(context, writes),
     readToken: readToken(context, writes),

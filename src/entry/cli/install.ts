@@ -513,9 +513,14 @@ function firstActivatePreview(
       ...ports,
       stage: (revision): ReturnType<DailyPorts['stage']> => {
         record('stage', revision);
-        return Promise.resolve({ kind: 'staged', staging, hash: 'dry-run', commit: revision });
+        return Promise.resolve({
+          kind: 'staged',
+          staging,
+          hash: 'dry-run',
+          commit: revision,
+          subject: '(dry-run)',
+        });
       },
-      difference: () => Promise.resolve(''),
       removeStaging: () => Promise.resolve(),
       // 记下源码 checkout 改的是你的配置：只记
       rememberSource: (checkout): Promise<void> => {

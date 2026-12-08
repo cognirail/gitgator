@@ -436,7 +436,7 @@ const INSTALL_MESSAGES = {
 const CLI_MESSAGES = {
   unknownCommand: { key: 'unknownCommand', name: 'frobnicate' },
   exporting: { key: 'exporting', revision: 'HEAD' },
-  confirmActivate: { key: 'confirmActivate', hash: '0123456789abcdef' },
+  confirmActivate: { key: 'confirmActivate' },
   notActivated: { key: 'notActivated' },
   alreadyActive: { key: 'alreadyActive', entry: 'kw:acme' },
   saved: { key: 'saved', file: '~/.config/gitgator/keywords', entry: 'kw:acme' },

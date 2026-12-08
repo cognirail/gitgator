@@ -44,6 +44,7 @@ const STAGED: UpdateOutcome = {
   staging: '/stage/gitgator-release',
   hash: 'f'.repeat(16),
   commit: COMMIT,
+  subject: 'feat: demo',
 };
 const CONFIG: UserConfig = {
   owners: ['halo'],
@@ -125,7 +126,6 @@ function world(
       staged.push(revision);
       return Promise.resolve(STAGED);
     },
-    difference: () => Promise.resolve('diff -ru a b\n'),
     removeStaging: (staging) => {
       removed.push(staging);
       return Promise.resolve();
@@ -216,7 +216,10 @@ void test('allow add：写入 → 用已装提交导出 → 展示差异与哈�
     '# 2026-12-07 design\ngithub.com/halo/demo docs/* kw:internal\n',
   );
   assert.deepEqual(w.staged, [COMMIT]);
-  assert.match(w.output.join(''), /diff -ru[\s\S]*hash {3}f{16}/);
+  // 激活前只给 commit 与说明首行，不打 diff 与哈希
+  const shown = [...w.output, ...w.prompter.transcript].join('\n');
+  assert.match(shown, new RegExp(`${COMMIT} feat: demo`));
+  assert.equal(shown.includes('diff -ru') || shown.includes(STAGED.hash), false);
   assert.deepEqual(w.rootRunner.requests[0]?.args, [
     STAGED.hash,
     STAGED.staging,

@@ -33,6 +33,8 @@ export type UpdateOutcome =
       readonly staging: string;
       readonly hash: string;
       readonly commit: string;
+      /** 提交说明首行：激活前给人看的就是 commit 与这一行 */
+      readonly subject: string;
     }
   | { readonly kind: 'refused'; readonly issue: UpdateIssue };
 
@@ -102,6 +104,14 @@ export class ReleaseUpdate {
       throw new Refusal({ code: 'badRevision', revision });
     }
     return commit;
+  }
+
+  private async commitSubject(repository: string, commit: string): Promise<string> {
+    const result = await this.runGit(repository, ['show', '-s', '--format=%s', commit]);
+    if (!result.ok) {
+      throw new Refusal({ code: 'badRevision', revision: commit });
+    }
+    return result.stdout.trim();
   }
 
   /** git archive 的 tar 流交给 tar 解到暂存目录，再把启动器挪到版本目录里的位置 */
@@ -184,6 +194,7 @@ export class ReleaseUpdate {
     let staging: string | undefined;
     try {
       const commit = await this.resolveCommit(request.repository, request.revision);
+      const subject = await this.commitSubject(request.repository, commit);
       staging = await store.makeTemporaryDirectory(request.stagingParent, 'gitgator-stage-');
       await this.exportTree(request.repository, commit, staging);
       await this.writePolicy(request.configDirectory, staging);
@@ -192,7 +203,7 @@ export class ReleaseUpdate {
       if (typeof hash !== 'string') {
         throw new Refusal({ code: 'archiveFailed', detail: `irregular entry ${hash.path}` });
       }
-      return { kind: 'staged', staging, hash, commit };
+      return { kind: 'staged', staging, hash, commit, subject };
     } catch (error) {
       if (staging !== undefined) {
         await store.removeTree(staging);

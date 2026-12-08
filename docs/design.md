@@ -8,7 +8,7 @@
 
 **怎么防**：你的账号里没有 GitHub 写凭据。唯一的写令牌放在独立的 macOS 系统用户 `gitgator` 家目录里（`src/domain/install-layout.ts` 的 `PRODUCTION_GATEWAY_CONFIG.home`），你的账号只能经 sudoers 免密以 gitgator 身份调网关入口的三个动词 `receive` / `check` / `visibility`，且 `env_reset` 清掉调用方环境（`src/domain/sudoers.ts`）。推送分流（helper）只是分流与防手滑，不是安全边界（`src/entry/helper/remote.ts`）：agent 删掉改写或 helper，推 GitHub 会因为没有凭据失败。
 
-**信任根**：输 sudo 密码的你。所有改动网关代码或规则的动作都由你在自己的账号里导出、看差异与哈希、确认后 `sudo -k` 交给 root 重算（§4）；agent 没有你的 sudo 密码，改不了网关。
+**信任根**：输 sudo 密码的你。所有改动网关代码或规则的动作都由你在自己的账号里导出、看提交、确认后 `sudo -k` 交给 root 重算哈希（§4）；agent 没有你的 sudo 密码，改不了网关。
 
 **不防**：拿到 root 或你的 sudo 密码的攻击者；GitHub 本身；网页端（你在浏览器里登录的 GitHub 会话不经 gitGator）。
 
@@ -47,7 +47,7 @@
 4. 下载 node 包，按钉在源码里的 sha256 校验。
 5. 算清单哈希（`src/app/release-manifest.ts`；目录里出现链接、设备等非常规条目就拒，不算哈希）。
 
-CLI 随后展示已装版本与暂存目录的 `diff -ru`（首装没有已装版本，不比）、哈希与提交，问你是否激活（`src/entry/cli/daily-ports.ts`、`src/entry/cli/daily-wiring.ts`）。
+CLI 随后只展示提交与说明首行，问你是否激活：diff 动辄上万行，终端里没人读；你确认的是「装哪个提交」，内容一致由 root 复算哈希保证（`src/entry/cli/daily-ports.ts`、`src/entry/cli/daily-wiring.ts`）。
 
 ### 3.2 node 钉值
 
@@ -94,7 +94,7 @@ gitgator 持写凭据时会执行或读入的每个文件（安装目录整树�
 
 ## 7. 首装信任根
 
-首装时还没有 root 所有的版本，RootRunner 只允许用本仓代码与你当前的 node 跑 activate，其他 root 入口拒绝（`src/adapter/sudo-root-runner.ts`）。这一刻信任的是：你 clone 下来的这份代码、mise 给的 node，以及你看过的 update 差异与哈希。activate 装进去的 node 仍按源码钉值校验（§3.2），之后每次 root 动作都只用已装版本自己的 node 与入口文件。
+首装时还没有 root 所有的版本，RootRunner 只允许用本仓代码与你当前的 node 跑 activate，其他 root 入口拒绝（`src/adapter/sudo-root-runner.ts`）。这一刻信任的是：你 clone 下来的这份代码、mise 给的 node，以及你在 update 里确认的那个提交。activate 装进去的 node 仍按源码钉值校验（§3.2），之后每次 root 动作都只用已装版本自己的 node 与入口文件。
 
 一键 `gitgator install` 或点名第 4 步时，入口不存在或是旧版真目录就先做一次与 `gitgator update` 相同的激活（导出 HEAD），再续后面的步；单点第 5–7 步不做（`src/entry/cli/install.ts` 的 `isEntryStep`）。
 
@@ -106,7 +106,7 @@ PATH 上的 `gitgator` 是已装版本，没有 `.git`、没有 `examples/`；up
 2. 否则读 `~/.config/gitgator/config` 的 `source`：必须是绝对路径（`src/domain/config.ts`）、本身是目录不是链接、真实路径等于写下的值、含 `.git`。
 3. 都不是 → `notSourceCheckout`。
 
-安装第 1–3 步结束时把 checkout 的真实路径写进 `source`（`src/app/init-config.ts`）；此外从启动器所在仓解析出 checkout、`update` 或一键 `install` 激活成功后，也把它记进 `source`，同值不写（`src/entry/cli/daily-ports.ts` 的 `rememberSource`、`src/domain/config.ts` 的 `withSourceLine`）。`source` 只决定从哪导出，不决定信任：你的账号能改它指向别的仓，但导出的东西仍要过你确认的差异与哈希，改规则时还有 `--rules-only` 的逐字节比对。
+安装第 1–3 步结束时把 checkout 的真实路径写进 `source`（`src/app/init-config.ts`）；此外从启动器所在仓解析出 checkout、`update` 或一键 `install` 激活成功后，也把它记进 `source`，同值不写（`src/entry/cli/daily-ports.ts` 的 `rememberSource`、`src/domain/config.ts` 的 `withSourceLine`）。`source` 只决定从哪导出，不决定信任：你的账号能改它指向别的仓，但导出的提交仍要你确认，root 仍复算哈希，改规则时还有 `--rules-only` 的逐字节比对。
 
 ## 9. rotate
 

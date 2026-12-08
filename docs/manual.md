@@ -26,7 +26,7 @@ mise exec -- node src/entry/cli/main.ts install
 | 1 写配置     | 先选界面语言（`1 中文 / 2 English`）；再依次问 GitHub 登录名、owners（默认是登录名加本地仓 remote 里你公开加入的组织）、提交身份（默认 noreply 邮箱）；整份按运行时同一判据校验过才写 `~/.config/gitgator/config`（600），并记下本仓位置 `source`                                                                                       | 回车接受默认值或改写；owners 里必须有登录名                                                                                      |
 | 2 关键字表   | 从 `examples/keywords` 拷一份到 `~/.config/gitgator/keywords` 并打开编辑器；保存后校验（格式错、没有有效行都回去改；还是示例时问重编还是继续）                                                                                                                                                                                          | 填你自己的词（§6.2）                                                                                                             |
 | 3 放行 host  | 列出本地仓推往的 GitHub 以外的 host 供多选，再问补充项，列出之后会被拒推的仓，确认后写 `pass_hosts`                                                                                                                                                                                                                                     | 勾选要原样放行的 host                                                                                                            |
-| 首次激活     | 一键 `install` 或点名第 4 步时，固定入口还不在（或是旧版的真目录）就在第 4 步之前先做一次与 `gitgator update` 相同的激活：导出本仓 HEAD、展示哈希与提交、确认后 sudo 激活第一个网关版本                                                                                                                                                 | 确认；输登录密码                                                                                                                 |
+| 首次激活     | 一键 `install` 或点名第 4 步时，固定入口还不在（或是旧版的真目录）就在第 4 步之前先做一次与 `gitgator update` 相同的激活：导出本仓 HEAD、展示提交与说明首行、确认后 sudo 激活第一个网关版本                                                                                                                                             | 确认；输登录密码                                                                                                                 |
 | 4 建网关     | 展示计划并确认；建隐藏的系统用户 gitgator 与家目录、写 `/etc/sudoers.d/gitgator`（`visudo -c` 校验）、给 gitgator 配 git credential store、建推送日志目录                                                                                                                                                                               | 确认；输登录密码（这一次之后沿用到本次运行结束）                                                                                 |
 | 5 网关写令牌 | 打开预填签发页；核令牌属主与 scope 后存进 gitgator 家目录；每个 owner 建一个私有 canary（同名已存在就换名，写回 config 的 `canary`）；以你的账号经网关推每个 canary；闸门：形似 AWS 密钥的文件必须被拦、workflow 文件必须推得上；把 login 本人的 canary 记进 root 的可信状态                                                            | 签 classic PAT：只勾 `repo`、`workflow`，粘贴进提示（不回显）                                                                    |
 | 6 撤写留读   | `probe allow`（撤权前，确认旧路径此刻能写）→ `read-token`（每个 owner 签一枚只读令牌存 Keychain、写拉取配置、过发放门）→ root 退出本机 gh 登录 → 打开撤权页面等你撤完 → 经网关再推每个 canary                                                                                                                                           | 每个 owner 签一枚 fine-grained PAT（Contents: Read-only、Repository access 选 All repositories）；在网页撤本机写授权（§5），回车 |
@@ -180,8 +180,8 @@ github.com/<owner>/<repo>  <路径通配>  <规则通配>
 
 helper 和网关只读固定入口下已激活的那份规则，改 `~/.config/gitgator/` 不会直接生效。两种改法：
 
-- **一步改规则**：`gitgator allow add …`、`gitgator keywords add …`、`gitgator pass add …` 校验格式、写进你的文件（已有同一条就不重复写），再用已装版本的提交重建一份暂存目录，展示差异与哈希，确认后 sudo 激活（`--rules-only`：root 核对只有 `policy/` 变了）。不带 `add` 列出每条是否已生效（`✓` / `✗`）。`allow add` 可加 `-m <说明>`，写成带日期的注释。
-- **其他改动**（`owners`、`identity`、`lang`、`refuse_remote_hosts`、手改的文件，或升级 gitGator 本身）：`gitgator update`，导出 HEAD（或 `gitgator update <rev>` 指定提交）连同你的规则，展示与已装版本的差异与哈希，确认后 sudo 激活。
+- **一步改规则**：`gitgator allow add …`、`gitgator keywords add …`、`gitgator pass add …` 校验格式、写进你的文件（已有同一条就不重复写），再用已装版本的提交重建一份暂存目录，展示提交与说明首行，确认后 sudo 激活（`--rules-only`：root 核对只有 `policy/` 变了）。不带 `add` 列出每条是否已生效（`✓` / `✗`）。`allow add` 可加 `-m <说明>`，写成带日期的注释。
+- **其他改动**（`owners`、`identity`、`lang`、`refuse_remote_hosts`、手改的文件，或升级 gitGator 本身）：`gitgator update`，导出 HEAD（或 `gitgator update <rev>` 指定提交）连同你的规则，展示提交与说明首行，确认后 sudo 激活（不打 diff：终端里读不了；哈希由 root 复算比对）。
 
 ## 7. 命令
 
@@ -276,7 +276,7 @@ mise exec -- node src/entry/cli/main.ts status
 mise exec -- node src/entry/cli/main.ts update
 ```
 
-预期：打印旧目录与新暂存目录的差异（整个实现换了，很长）、`hash <16 位>`、`commit <40 位>`，问是否激活；确认后要 sudo 密码。成功后：
+预期：打印 `<40 位提交> <说明首行>`，问是否激活；确认后要 sudo 密码。成功后：
 
 ```sh
 ls -l /usr/local/libexec/gitgator            # 链接 → gitgator-releases/<哈希>-<随机后缀>
