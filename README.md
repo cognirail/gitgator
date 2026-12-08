@@ -1,29 +1,43 @@
 <div align="center">
 
-<img src="docs/assets/gitgator.png" alt="gitGator mascot: an alligator gatekeeper reading a push" width="160">
+<img src="https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/gitgator.png" alt="gitGator mascot: an alligator gatekeeper reading a push" width="160">
 
 # gitGator
 
 English · [中文](README.zh-CN.md)
 
-**A push gateway for GitHub on macOS that your own account cannot bypass. Custom keyword blocking for individual developers, and it also stops an AI agent running under your account.**
+**Keep secrets and internal names out of GitHub, even when the push comes from an AI agent running as you.**
+
+A push gateway for macOS that your own account cannot bypass.
 
 </div>
 
-## What it is
-
-Every `git push` on this machine goes through gitGator first. Pushes to GitHub are scanned by a separate macOS system user, `gitgator`, and forwarded only if they pass; that user holds the only GitHub write credential on the machine. Pushes to hosts you trust are passed through untouched; pushes to any other host are refused. `git fetch` / `pull` / `clone` keep working with read-only tokens.
-
 ## Why
 
-GitHub has server-side push protection, but:
+You let Claude Code, Codex or Cursor commit and push from your Mac. One afternoon an agent pastes an AWS key into a test fixture, or writes your client's name into a commit message, and pushes it to a public repo before you look. Deleting the commit afterwards doesn't undo it: public pushes are scraped for secrets within minutes.
 
-- The free tier only checks GitHub's built-in secret patterns, and only on public repos.
-- **Blocking your own keywords** (company names, internal hostnames, customer names) needs GitHub Secret Protection: **$19 per active committer per month, sold only to organizations**. A personal account can't buy it.
+The usual guards don't stop this:
 
-Local tools (gitleaks, pre-commit, pre-push hooks) can check custom keywords, but they run inside your account: `git push --no-verify` skips them, and an AI agent running as you can do anything you can, including reading your gh token and calling the API directly.
+- **GitHub push protection (free)** checks only GitHub's built-in secret patterns, and only on public repos. Blocking **your own keywords** (company names, internal hostnames, customer names) needs GitHub Secret Protection: **$19 per active committer per month, sold only to organizations**. A personal account can't buy it.
+- **gitleaks, pre-commit, pre-push hooks** run inside your account. `git push --no-verify` skips them, and an agent running as you can do anything you can, including reading your gh token and calling the API directly.
 
-gitGator moves the check out of your account: **your account holds no GitHub write credential at all.**
+gitGator moves the check out of your reach: **your account holds no GitHub write credential at all.** Every push to GitHub goes through a separate macOS user that scans it first and forwards it only if it is clean. `git fetch` / `pull` / `clone` keep working with read-only tokens.
+
+## Who it's for
+
+- Developers on macOS who let AI agents commit and push under their own account.
+- Anyone who keeps open-source or side projects next to employer or client code on one machine, and never wants a company name, internal hostname or customer name to land in a public repo.
+- Individuals without GitHub Secret Protection, which personal accounts can't buy.
+
+Not a fit if you need team-wide central policy (use GitHub Secret Protection), work on Linux or Windows, or rely on `gh` write commands from the terminal (creating repos and merging PRs move to the web).
+
+## What you get
+
+- A private key, AWS key, or GitHub / OpenAI / Anthropic / Slack / Google token anywhere in a push: the whole push is refused, on any repo.
+- Your own keyword list blocked on public repos and allowed on private ones.
+- Pushes only with your configured commit identity, and only to the owners you list.
+- The same rules for you, your scripts and every agent: `--no-verify`, another hooks path or a GUI client don't get around them.
+- A false positive is one command away: the rejection prints a ready-to-run `gitgator allow add …`.
 
 ## How it works
 

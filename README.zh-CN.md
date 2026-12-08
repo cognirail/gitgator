@@ -1,29 +1,43 @@
 <div align="center">
 
-<img src="docs/assets/gitgator.png" alt="gitGator 吉祥物：一只审阅推送的鳄鱼守门员" width="160">
+<img src="https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/gitgator.png" alt="gitGator 吉祥物：一只审阅推送的鳄鱼守门员" width="160">
 
 # gitGator
 
 [English](README.md) · 中文
 
-**macOS 上你自己的账号绕不过去的 GitHub 推送网关。给个人开发者的自定义关键字拦截，也拦得住你账号下跑的 AI agent。**
+**不让密钥和内部名字流到 GitHub，哪怕推送来自以你身份运行的 AI agent。**
+
+macOS 上你自己的账号绕不过去的推送网关。
 
 </div>
 
-## 是什么
+## 为什么需要它
 
-这台机器上的每次 `git push` 都先到 gitGator。推 GitHub 由独立的 macOS 系统用户 `gitgator` 扫描，过了才转推；本机唯一的 GitHub 写凭据只在这个用户手里。推你信任的 host 原样放行；推其他 host 拒绝。`git fetch` / `pull` / `clone` 用只读令牌照常工作。
+你让 Claude Code、Codex 或 Cursor 在 Mac 上替你提交、推送。某天下午，agent 把一个 AWS 密钥贴进了测试夹具，或者在提交说明里写了客户名，你还没来得及看就推到了公开仓。事后删提交也晚了：公开仓的推送几分钟内就会被扫密钥的爬虫抓走。
 
-## 为什么
+常见的防线拦不住这种事：
 
-GitHub 有服务端 push protection，但：
+- **GitHub 免费的 push protection** 只查 GitHub 内置的密钥格式，而且只查公开仓。**拦你自己的关键字**（公司名、内网域名、客户名）要 GitHub Secret Protection：**每个活跃提交者每月 19 美元，只卖给组织**，个人账号买不到。
+- **gitleaks、pre-commit、pre-push hook** 跑在你的账号里：`git push --no-verify` 就跳过了；以你身份跑的 agent 能做你能做的一切，包括读你的 gh 令牌直接调 API。
 
-- 免费部分只查 GitHub 内置的密钥格式，而且只查公开仓。
-- **拦你自己的关键字**（公司名、内网域名、客户名）要 GitHub Secret Protection：**每个活跃提交者每月 19 美元，只卖给组织**。个人账号买不到。
+gitGator 把检查挪到你够不着的地方：**你的账号里根本没有 GitHub 写凭据。** 每次推 GitHub 都先经过一个独立的 macOS 用户，扫干净了才转推。`git fetch` / `pull` / `clone` 用只读令牌照常工作。
 
-本地工具（gitleaks、pre-commit、pre-push hook）能查自定义关键字，但它们跑在你的账号里：`git push --no-verify` 就跳过了；以你身份跑的 AI agent 能做你能做的一切，包括读你的 gh 令牌直接调 API。
+## 适合谁
 
-gitGator 把检查挪出你的账号：**你的账号里根本没有 GitHub 写凭据。**
+- 在 macOS 上让 AI agent 以自己账号提交、推送的开发者。
+- 同一台机器上既有开源或个人项目、又有公司或客户代码，绝不想让公司名、内网域名、客户名出现在公开仓的人。
+- 没有 GitHub Secret Protection 的个人开发者（个人账号买不到）。
+
+不适合：要给团队统一下发策略（用 GitHub Secret Protection）、在 Linux 或 Windows 上工作、离不开终端里的 `gh` 写命令（建仓、合 PR 要改到网页上做）。
+
+## 你得到什么
+
+- 推送里出现私钥、AWS 密钥，或 GitHub / OpenAI / Anthropic / Slack / Google 令牌：整次推送被拒，不论公开还是私有仓。
+- 你自己的关键字表：公开仓拦，私有仓放行。
+- 只能用你配置的提交身份、只能推你列出的 owner。
+- 对你、你的脚本、每个 agent 一视同仁：`--no-verify`、换 hooks 路径、用 GUI 客户端都绕不过去。
+- 误报一条命令解决：拒绝信息里直接给出可运行的 `gitgator allow add …`。
 
 ## 怎么工作
 
