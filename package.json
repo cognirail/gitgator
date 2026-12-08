@@ -31,7 +31,7 @@
     "lint:fix": "eslint --fix . && prettier --write .",
     "format:check": "prettier --check .",
     "test": "node --test \"src/**/*.test.ts\"",
-    "check": "pnpm typecheck && pnpm lint && pnpm format:check && pnpm test",
+    "check": "pnpm typecheck && pnpm build && pnpm lint && pnpm format:check && pnpm test",
     "prepack": "tsc -p tsconfig.build.json"
   },
   "prettier": "@cognirail/eslint-config/prettier",

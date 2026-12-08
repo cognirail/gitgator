@@ -353,7 +353,7 @@ ls /usr/local/libexec/gitgator-releases
 
 ```sh
 mise exec -- pnpm install --frozen-lockfile
-mise exec -- pnpm check   # 类型检查、lint、格式、全部测试；不用 sudo，GitHub 用本地裸仓代替
+mise exec -- pnpm check   # 类型检查、编译、lint、格式、全部测试；不用 sudo，GitHub 用本地裸仓代替
 ```
 
 ## 13. 发布到 npm

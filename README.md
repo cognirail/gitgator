@@ -111,7 +111,7 @@ Runtime messages come in Chinese and English (`lang = zh|en` in the config, aske
 
 ```sh
 mise exec -- pnpm install --frozen-lockfile
-mise exec -- pnpm check   # typecheck, lint, format, all tests; no sudo, local bare repos stand in for GitHub
+mise exec -- pnpm check   # typecheck, build, lint, format, all tests; no sudo, local bare repos stand in for GitHub
 ```
 
 ## License
