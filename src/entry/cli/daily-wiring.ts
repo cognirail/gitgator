@@ -1,6 +1,7 @@
 // DailyPorts 的生产实现：全部以你的账号在本进程跑（接线取自原 entry/admin/{update,doctor,probe,read-token}.ts）。
 // 网关自检与可见性经 sudo -n 以网关账号跑（sudoers 的 NOPASSWD 行）；deny 探测、只读令牌检查会真连 GitHub。
 // probe 与 read-token 的写只经 UserWrites：真跑接生产 adapter，install --dry-run 传记录器，两边走同一份接线。
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -85,6 +86,41 @@ async function download(url: string): Promise<Uint8Array> {
     throw new Error(`download ${url} failed: HTTP ${String(response.status)}`);
   }
   return new Uint8Array(await response.arrayBuffer());
+}
+
+/**
+ * node 官方包先看 ~/Library/Caches/gitgator 里有没有钉值相符的副本，有就不下载；没有或不符才下载，
+ * 相符再存进缓存。信任只来自源码里的 sha256 钉值，缓存被改了只会退回下载。
+ */
+function cachedDownload(
+  home: string,
+  isPinned: (content: Uint8Array) => boolean,
+): (url: string) => Promise<Uint8Array> {
+  return async (url) => {
+    const cached = path.join(
+      home,
+      'Library',
+      'Caches',
+      'gitgator',
+      path.basename(new URL(url).pathname),
+    );
+    try {
+      const content = new Uint8Array(await readFile(cached));
+      if (isPinned(content)) {
+        return content;
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+        throw new Error(`read node archive cache ${cached}`, { cause: error });
+      }
+    }
+    const content = await download(url);
+    if (isPinned(content)) {
+      await mkdir(path.dirname(cached), { recursive: true, mode: 0o700 });
+      await writeFile(cached, content, { mode: 0o600 });
+    }
+    return content;
+  };
 }
 
 /** gh auth token（两个常见位置），没有就 GH_TOKEN，再没有 GITHUB_TOKEN（同旧版；空值不算） */
@@ -280,7 +316,9 @@ function stage(context: CliContext): DailyPorts['stage'] {
       fileSystem: new NodeFileSystem(),
       store: new NodeReleaseStore(false),
       nodeArchive: nodeArchive(architecture),
-      downloadNode: download,
+      downloadNode: cachedDownload(context.home, (content) =>
+        isPinnedArchive(architecture, content),
+      ),
       isPinnedArchive: (content) => isPinnedArchive(architecture, content),
     }).run({
       repository,
