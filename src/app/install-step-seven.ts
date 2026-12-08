@@ -19,6 +19,7 @@ import type { LinkReader } from '../port/link-reader.ts';
 import type { PathInspector } from '../port/path-inspector.ts';
 import type { ReleaseStore } from '../port/release-store.ts';
 import type { UserGitConfig } from '../port/user-git-config.ts';
+import { isScanHit } from './canary-push.ts';
 import { readUserConfig, type UserShell } from './canary-user.ts';
 
 const SHARED_DIRECTORY = 0o755;
@@ -27,7 +28,6 @@ const STAGE_MARKER = 'stage7';
 const PREVIOUS_MARKER = 'stage6';
 /** 闸门要被拦下的样例：运行时拼出，源码里不出现形似密钥的字面量 */
 const SAMPLE_SECRET = `AKIA${'Q'.repeat(16)}`;
-const SCAN_MARK = '[push-scan] ';
 const PROBE_BRANCH_PREFIX = 'gg-probe-';
 const MS_PER_SECOND = 1000;
 const RANDOM_BYTES = 3;
@@ -263,7 +263,7 @@ export class InstallStepSeven {
     if (secret.ok) {
       throw this.gateFailure('secretAccepted', '');
     }
-    if (!secret.output.includes(SCAN_MARK)) {
+    if (!isScanHit(secret.output)) {
       throw this.gateFailure('scanMarkMissing', secret.output);
     }
     return left;

@@ -1,5 +1,5 @@
 // 第 7 步：真文件系统（临时目录）与真 git；以你的账号执行用 env -i 代替 sudo，HOME 指临时家目录。
-// 上游用本地裸仓（file://，不在四个改写前缀内），它的 pre-receive 代替网关：含 key.txt 的推送打出 [push-scan] 并拒绝。
+// 上游用本地裸仓（file://，不在四个改写前缀内），它的 pre-receive 代替网关：含 key.txt 的推送打出与网关同格式的命中行并拒绝。
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import {
@@ -48,7 +48,8 @@ const SCAN_HOOK = [
   '    exit 1',
   '  fi',
   '  if git cat-file -e "$new:key.txt" 2>/dev/null; then',
-  '    echo "[push-scan] key.txt" >&2',
+  // 同真网关 pre-receive 的命中行格式
+  '    echo "  key.txt (0000000):1  secret:aws  AKIA***" >&2',
   '    exit 1',
   '  fi',
   'done',

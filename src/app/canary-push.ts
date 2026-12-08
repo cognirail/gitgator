@@ -22,7 +22,8 @@ export interface ProbeResult {
   readonly isBranchLeft: boolean;
 }
 
-function isScanHit(output: string): boolean {
+/** 推送输出里有网关扫描器的命中行（key.txt (<blob>):1  secret:aws  …）：第 5 步与第 7 步的闸门共用这一个判据 */
+export function isScanHit(output: string): boolean {
   return output
     .split('\n')
     .some((line) => line.includes(`${GATE_SECRET_FILE} (`) && line.includes(`):1  ${AWS_RULE}  `));
