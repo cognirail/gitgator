@@ -12,6 +12,8 @@ export interface Spinner {
   update(text: string): void;
   /** 清掉动画行，打一行 ✓ / ✗ 结论 */
   stop(isSuccess: boolean, text: string): void;
+  /** 转圈期间别处来的输出（如 root 侧 stderr）：先清掉动画行再原样写出，动画接着画在下面 */
+  print(text: string): void;
 }
 
 export type NoteLevel = 'info' | 'success' | 'warn' | 'error' | 'step';

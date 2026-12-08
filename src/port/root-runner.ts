@@ -11,6 +11,10 @@ export interface RootRun {
   readonly stdin?: string;
   /** sudo -k（要新密码）还是复用上一步的凭据 */
   readonly isFreshPassword: boolean;
+  /** 入口以 root 启动（sudo 已验过密码）时回调一次，CLI 据此开始转圈；不提权（测试）时启动前直接回调 */
+  readonly onAuthenticated?: () => void;
+  /** root 侧 stderr（进度、sudo 的报错）；不给就写到本进程 stderr */
+  readonly onStderr?: (text: string) => void;
 }
 
 export interface RootRunner {
@@ -30,6 +34,17 @@ export class RootEntryNotInstalledError extends Error {
     this.name = 'RootEntryNotInstalledError';
     this.entry = entry;
     this.adminEntry = adminEntry;
+  }
+}
+
+/** 退出时入口一直没报启动：sudo 没验过密码（输错三次、Ctrl-C），或入口没能启动 */
+export class RootAuthenticationError extends Error {
+  readonly exitCode: number;
+
+  constructor(exitCode: number) {
+    super(`sudo authentication failed (exit ${String(exitCode)}); nothing ran as root`);
+    this.name = 'RootAuthenticationError';
+    this.exitCode = exitCode;
   }
 }
 

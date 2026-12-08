@@ -144,6 +144,7 @@ export type ActivateIssue =
 export type CliFailure =
   | { readonly code: 'rootEntryBroken'; readonly entry: string }
   | { readonly code: 'rootEntryNotInstalled'; readonly entry: string }
+  | { readonly code: 'rootAuthFailed' }
   | { readonly code: 'adminProtocol'; readonly detail: string }
   | { readonly code: 'promptUnavailable'; readonly prompt: string };
 

@@ -844,6 +844,9 @@ export const ADMIN_ZH: AdminTexts = {
           'gitgator doctor',
         );
       }
+      case 'rootAuthFailed': {
+        return next('sudo 密码没验过，root 侧什么都没执行', '重跑同一条命令');
+      }
       case 'adminProtocol': {
         return next(`root 入口的输出不合协议：${failure.detail}`, '请报 bug');
       }
@@ -1133,6 +1136,15 @@ export const ADMIN_ZH: AdminTexts = {
       }
       case 'confirmActivate': {
         return '激活这个提交？';
+      }
+      case 'rootTip': {
+        return `接下来以 root 执行 ${message.action}：先输 sudo 密码，验过后显示进度直到结束`;
+      }
+      case 'rootRunning': {
+        return `root 执行 ${message.action} 中…`;
+      }
+      case 'rootDone': {
+        return `root 执行 ${message.action} 结束`;
       }
       case 'notActivated': {
         return '没有激活';

@@ -81,8 +81,9 @@ CLI 随后只展示提交与说明首行，问你是否激活：diff 动辄上�
 - **可信部件**：固定入口是链接时，用 `<入口>/runtime/node` 与 `<入口>/src/entry/admin/<入口文件>`；入口是链接但这两者缺了就报 `RootEntryBrokenError`，不退回本仓。入口不存在（首装）或是旧版真目录时，只有 `activate.ts` 用本仓代码与当前 node（§7）；其他 root 入口一律拒（`rootEntryNotInstalled`，提示先 `gitgator update`），所以本仓代码以 root 运行的面只有激活这一步（`BOOTSTRAP_ENTRY`）。
 - `env -i` 清空环境；`--disable-sigusr1` 关掉 node 收到 SIGUSR1 时开调试端口的行为，同账号进程连不进 root 的 node。
 - `-k`：每次激活都要你重新输密码（`isFreshPassword`）；装机一次运行里第一次 root 动作带 `-k`，之后沿用，结束时 `sudo -k` 清掉（`src/app/install-flow.ts`）。
+- 终端反馈不拆 sudo：`sudo -k <命令>` 不写凭据缓存，拆成 `-v` + `-n` 会在终端留下几分钟可无密提权的缓存。入口一启动（`runAdmin`）就往 stderr 写一行 `ADMIN_STARTED_MARK`，CLI 看到它才知道 sudo 已验过、开始转圈；退出时还没看到 → `RootAuthenticationError`（sudo 没验过或入口没能启动）。要新密码前先打一行提示（`src/entry/cli/feedback-root-runner.ts`）。启动行只用于显示，伪造它最多让转圈提前出现。
 - 秘密（令牌）只经 stdin 交给 root，不进参数与环境。
-- stdout 至多收 1 MB，按 admin 协议解析；stderr 直通终端给人看进度。
+- stdout 至多收 1 MB，按 admin 协议解析；stderr 按行收回、去掉启动行后写在转圈动画上方（sudo 的密码提示走 /dev/tty，不经 stderr）。
 
 ## 5. admin 协议
 

@@ -933,6 +933,12 @@ export const ADMIN_EN: AdminTexts = {
           'gitgator doctor',
         );
       }
+      case 'rootAuthFailed': {
+        return next(
+          'sudo did not accept the password; nothing ran as root',
+          'rerun the same command',
+        );
+      }
       case 'adminProtocol': {
         return next(
           `The root entry's output does not follow the protocol: ${failure.detail}`,
@@ -1275,6 +1281,15 @@ export const ADMIN_EN: AdminTexts = {
       }
       case 'confirmActivate': {
         return 'Activate this commit?';
+      }
+      case 'rootTip': {
+        return `Next: ${message.action} as root. Enter your sudo password; progress shows until it finishes`;
+      }
+      case 'rootRunning': {
+        return `Running ${message.action} as root…`;
+      }
+      case 'rootDone': {
+        return `${message.action} as root finished`;
       }
       case 'notActivated': {
         return 'Not activated';

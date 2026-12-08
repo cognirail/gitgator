@@ -19,9 +19,12 @@ export class FakeRootRunner implements RootRunner {
   run(request: RootRun): Promise<{ readonly exitCode: number; readonly line: AdminLine }> {
     this.requests.push(request);
     const reply = this.replies.get(request.entry);
-    return reply === undefined
-      ? Promise.reject(new Error(`no scripted reply for ${request.entry}`))
-      : Promise.resolve(reply(request));
+    if (reply === undefined) {
+      return Promise.reject(new Error(`no scripted reply for ${request.entry}`));
+    }
+    // 同真实现：验过密码、开始执行时回调
+    request.onAuthenticated?.();
+    return Promise.resolve(reply(request));
   }
 
   forget(): Promise<void> {

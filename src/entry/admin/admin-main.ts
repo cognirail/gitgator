@@ -1,7 +1,11 @@
 // root 入口共用的外壳：main 返回 { exitCode, line }，这里保证 stdout 恰好写一行 JSON（admin 协议），
 // 用法错误、身份不对、意外异常也各回一行（kind = usage / refused / error），不留纯文本给 CLI 解析。
 import type { EntryIssue } from '../../domain/admin-issue.ts';
-import { formatAdminLine, type AdminLine } from '../../domain/admin-protocol.ts';
+import {
+  ADMIN_STARTED_MARK,
+  formatAdminLine,
+  type AdminLine,
+} from '../../domain/admin-protocol.ts';
 
 export interface AdminResult {
   readonly exitCode: number;
@@ -33,6 +37,7 @@ export function fromOutcome(outcome: AdminLine): AdminResult {
 export async function runAdmin(
   main: (args: readonly string[]) => Promise<AdminResult>,
 ): Promise<void> {
+  process.stderr.write(`${ADMIN_STARTED_MARK}\n`);
   let result: AdminResult;
   try {
     result = await main(process.argv.slice(2));

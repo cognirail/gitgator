@@ -359,6 +359,9 @@ export class PlainPrompter implements Prompter {
       stop: (isSuccess, done): void => {
         this.note(isSuccess ? 'success' : 'error', done);
       },
+      print: (text): void => {
+        this.write(text.endsWith('\n') ? text : `${text}\n`);
+      },
     };
   }
 
@@ -560,6 +563,11 @@ export class TtyPrompter implements Prompter {
         clearInterval(timer);
         this.output.write(`${CLEAR_LINE}${SHOW_CURSOR}`);
         this.note(isSuccess ? 'success' : 'error', done);
+      },
+      print: (text): void => {
+        const line = text.endsWith('\n') ? text : `${text}\n`;
+        this.output.write(`${CLEAR_LINE}${line}`);
+        draw();
       },
     };
   }

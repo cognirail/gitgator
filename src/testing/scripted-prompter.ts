@@ -71,6 +71,9 @@ export class ScriptedPrompter implements Prompter {
       stop: (isSuccess: boolean, result: string): void => {
         this.transcript.push(`${isSuccess ? '✓' : '✗'} ${result}`);
       },
+      print: (text: string): void => {
+        this.transcript.push(`| ${text.trimEnd()}`);
+      },
     };
   }
 

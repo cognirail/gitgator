@@ -1,15 +1,21 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import { AdminProtocolError } from '../domain/admin-protocol.ts';
-import { RootEntryBrokenError, RootEntryNotInstalledError } from '../port/root-runner.ts';
+import { ADMIN_STARTED_MARK, AdminProtocolError } from '../domain/admin-protocol.ts';
+import {
+  RootAuthenticationError,
+  RootEntryBrokenError,
+  RootEntryNotInstalledError,
+} from '../port/root-runner.ts';
 import { NodePathInspector } from './node-path-inspector.ts';
 import { SudoRootRunner } from './sudo-root-runner.ts';
 
+// 首行同 runAdmin：报启动
 const ECHO_ENTRY = String.raw`
+process.stderr.write('${ADMIN_STARTED_MARK}\n');
 let stdin = '';
 for await (const chunk of process.stdin) stdin += chunk;
 process.stderr.write('progress\n');
@@ -23,6 +29,7 @@ process.stdout.write(JSON.stringify({
 }) + '\n');
 process.exitCode = 3;
 `;
+const ENV_PROGRAM = '/usr/bin/env';
 const TWO_LINES_ENTRY = String.raw`process.stdout.write('{"kind":"a"}\n{"kind":"b"}\n');`;
 
 async function withTree(
@@ -121,6 +128,115 @@ async function expectBroken(runner: SudoRootRunner): Promise<void> {
     RootEntryBrokenError,
   );
 }
+
+/** 假 sudo：记下每次参数；auth-exit 非 0 时像真 sudo 那样报错退出、不跑命令；否则去掉 -k 照跑 */
+const FAKE_SUDO = `#!/bin/sh
+dir=$(/usr/bin/dirname "$0")
+echo "$*" >> "$dir/sudo.log"
+code=$(/bin/cat "$dir/auth-exit")
+if [ "$code" != 0 ]; then
+  echo "sudo: 3 incorrect password attempts" >&2
+  exit "$code"
+fi
+[ "$1" = -k ] && shift
+exec "$@"
+`;
+
+async function withFakeSudo(
+  paths: { readonly repository: string; readonly installed: string },
+  authExit: number,
+): Promise<{ readonly runner: SudoRootRunner; readonly log: () => Promise<string[]> }> {
+  const directory = path.dirname(paths.repository);
+  const sudo = path.join(directory, 'fake-sudo');
+  await writeFile(sudo, FAKE_SUDO, { mode: 0o755 });
+  await writeFile(path.join(directory, 'auth-exit'), String(authExit));
+  const runner = new SudoRootRunner({
+    ...paths,
+    currentNode: process.execPath,
+    inspector: new NodePathInspector(),
+    sudo,
+  });
+  const log = async (): Promise<string[]> => {
+    const text = await readFile(path.join(directory, 'sudo.log'), 'utf8');
+    return text
+      .trimEnd()
+      .split('\n')
+      .map((line) => line.split(' ').slice(0, 2).join(' '));
+  };
+  return { runner, log };
+}
+
+void test('提权：一条 sudo [-k] <命令>；入口报启动才回调，启动行不转给 stderr，其余照转', async () => {
+  await withTree(async (paths) => {
+    const { runner, log } = await withFakeSudo(paths, 0);
+    const events: string[] = [];
+    const result = await runner.run({
+      entry: 'activate.ts',
+      args: [],
+      isFreshPassword: true,
+      onAuthenticated: () => {
+        events.push('authenticated');
+      },
+      onStderr: (text) => {
+        events.push(`stderr ${text.trimEnd()}`);
+      },
+    });
+    assert.equal(result.line.kind, 'echo');
+    assert.deepEqual(events, ['authenticated', 'stderr progress']);
+    await runner.run({
+      entry: 'activate.ts',
+      args: [],
+      isFreshPassword: false,
+      onStderr: (text) => {
+        events.push(text);
+      },
+    });
+    assert.deepEqual(await log(), [`-k ${ENV_PROGRAM}`, `${ENV_PROGRAM} -i`]);
+  });
+});
+
+void test('提权：入口一直没报启动（sudo 没验过）抛 RootAuthenticationError，不回调，sudo 的报错照转', async () => {
+  await withTree(async (paths) => {
+    const { runner } = await withFakeSudo(paths, 1);
+    const events: string[] = [];
+    await assert.rejects(
+      runner.run({
+        entry: 'activate.ts',
+        args: [],
+        isFreshPassword: true,
+        onAuthenticated: () => {
+          events.push('authenticated');
+        },
+        onStderr: (text) => {
+          events.push(text.trimEnd());
+        },
+      }),
+      RootAuthenticationError,
+    );
+    assert.deepEqual(events, ['sudo: 3 incorrect password attempts']);
+  });
+});
+
+void test('提权：已装的旧入口不报启动但有协议行，照常返回，只是不回调', async () => {
+  await withTree(async (paths) => {
+    await writeFile(
+      path.join(paths.repository, 'src/entry/admin/activate.ts'),
+      String.raw`process.stdout.write('{"kind":"activated"}\n');`,
+    );
+    const { runner } = await withFakeSudo(paths, 0);
+    let isCalled = false;
+    const result = await runner.run({
+      entry: 'activate.ts',
+      args: [],
+      isFreshPassword: true,
+      onAuthenticated: () => {
+        isCalled = true;
+      },
+    });
+    assert.equal(result.line.kind, 'activated');
+    assert.equal(isCalled, false);
+  });
+});
 
 void test('stdout 不是恰好一行 JSON 抛协议错误；入口名带路径直接拒绝', async () => {
   await withTree(async (paths) => {

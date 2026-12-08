@@ -36,6 +36,9 @@ export type CliMessage =
   | { readonly key: 'exporting'; readonly revision: string }
   | { readonly key: 'confirmActivate' }
   | { readonly key: 'notActivated' }
+  | { readonly key: 'rootTip'; readonly action: string }
+  | { readonly key: 'rootRunning'; readonly action: string }
+  | { readonly key: 'rootDone'; readonly action: string }
   | { readonly key: 'alreadyActive'; readonly entry: string }
   | { readonly key: 'saved'; readonly file: string; readonly entry: string }
   | { readonly key: 'inactiveEntries' }

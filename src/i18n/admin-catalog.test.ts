@@ -175,6 +175,7 @@ const ACTIVATE = {
 const CLI = {
   rootEntryBroken: { code: 'rootEntryBroken', entry: '/usr/local/libexec/gitgator' },
   rootEntryNotInstalled: { code: 'rootEntryNotInstalled', entry: '/usr/local/libexec/gitgator' },
+  rootAuthFailed: { code: 'rootAuthFailed' },
   adminProtocol: { code: 'adminProtocol', detail: 'not JSON' },
   promptUnavailable: { code: 'promptUnavailable', prompt: 'Continue?' },
 } as const satisfies Samples<CliFailure>;
@@ -438,6 +439,9 @@ const CLI_MESSAGES = {
   exporting: { key: 'exporting', revision: 'HEAD' },
   confirmActivate: { key: 'confirmActivate' },
   notActivated: { key: 'notActivated' },
+  rootTip: { key: 'rootTip', action: 'install-step-five' },
+  rootRunning: { key: 'rootRunning', action: 'install-step-five' },
+  rootDone: { key: 'rootDone', action: 'install-step-five' },
   alreadyActive: { key: 'alreadyActive', entry: 'kw:acme' },
   saved: { key: 'saved', file: '~/.config/gitgator/keywords', entry: 'kw:acme' },
   inactiveEntries: { key: 'inactiveEntries' },

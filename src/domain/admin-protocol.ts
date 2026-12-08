@@ -1,6 +1,9 @@
 // admin 入口与 CLI 之间的协议：入口 stdout 恰好写一行 JSON，至少带 kind；拒因也走这一行，退出码不变。
 // 人看的进度只写 stderr。CLI 拿到这一行后按 kind 收窄成各用例自己的 outcome 类型再渲染。
 
+/** 入口一启动就往 stderr 写的一行：CLI 据此知道 sudo 已验过、root 侧在跑（只用于显示，伪造也只影响转圈） */
+export const ADMIN_STARTED_MARK = 'gitgator-admin-started';
+
 export interface AdminLine {
   readonly kind: string;
   readonly [field: string]: unknown;

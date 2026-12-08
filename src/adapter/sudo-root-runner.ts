@@ -1,18 +1,26 @@
 // 以 root 跑 admin 入口：<sudo> [-k] /usr/bin/env -i <可信 node> --disable-sigusr1 <可信入口> <参数>。
+// 一条 sudo 不留凭据缓存；入口一启动在 stderr 报 ADMIN_STARTED_MARK，据此回调 onAuthenticated（CLI 开始转圈），
+// 退出时既没报过启动、stdout 也没有协议行 → RootAuthenticationError（sudo 没验过，或入口没能启动）。
 // 可信部件：固定入口不存在（首装）或是真目录（旧版安装，activate 会把它挪到 releases/legacy，
 // 判据同 release-activate 的 switchEntry）时，只有 activate 用本仓与当前 node（首装信任根：你在自己的
 // checkout 上跑 sudo），其余 root 命令 → RootEntryNotInstalledError；入口是链接但 runtime 或入口文件缺了
 // → RootEntryBrokenError，不退回本仓。
-// 秘密只经 stdin；stdout 收齐后按 admin 协议解析（恰好一行 JSON）；stderr 直通终端（root 侧进度给人看）。
+// 秘密只经 stdin；stdout 收齐后按 admin 协议解析（恰好一行 JSON）；stderr 按行转给 onStderr（root 侧进度给人看）。
 // sudo 为 undefined 时直接跑 /usr/bin/env -i（测试用，不提权）。
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 
-import { AdminProtocolError, parseAdminLine, type AdminLine } from '../domain/admin-protocol.ts';
+import {
+  ADMIN_STARTED_MARK,
+  AdminProtocolError,
+  parseAdminLine,
+  type AdminLine,
+} from '../domain/admin-protocol.ts';
 import { RUNTIME_NODE } from '../domain/release.ts';
 import type { PathInspector } from '../port/path-inspector.ts';
 import { ProcessStartError } from '../port/process-runner.ts';
 import {
+  RootAuthenticationError,
   RootEntryBrokenError,
   RootEntryNotInstalledError,
   type RootRun,
@@ -75,32 +83,95 @@ export class SudoRootRunner implements RootRunner {
     const { node, file } = await this.trusted(request.entry);
     const command = [ENV, '-i', node, '--disable-sigusr1', file, ...request.args];
     const { sudo } = this.options;
+    // 一条 sudo -k <命令>：不留凭据缓存。入口启动时在 stderr 报一行，才算 sudo 验过、root 侧在跑
     const argv =
       sudo === undefined ? command : [sudo, ...(request.isFreshPassword ? ['-k'] : []), ...command];
+    if (sudo === undefined) {
+      request.onAuthenticated?.();
+    }
     const [program = ENV, ...args] = argv;
-    const { exitCode, stdout } = await spawnCollecting(program, args, request.stdin ?? '');
+    const { exitCode, stdout, isStarted } = await spawnCollecting(
+      program,
+      args,
+      request.stdin ?? '',
+      {
+        onStarted: () => {
+          if (sudo !== undefined) {
+            request.onAuthenticated?.();
+          }
+        },
+        onStderr: request.onStderr ?? writeStderr,
+      },
+    );
+    // 入口跑过就一定有启动行或协议行（还没带启动行的已装版本也有协议行）；两者都没有才是 sudo 没放行
+    if (sudo !== undefined && !isStarted && stdout.trim() === '') {
+      throw new RootAuthenticationError(exitCode);
+    }
     return { exitCode, line: parseAdminLine(stdout) };
   }
 
   async forget(): Promise<void> {
     const { sudo } = this.options;
     if (sudo !== undefined) {
-      await spawnCollecting(sudo, ['-k'], '');
+      await spawnCollecting(sudo, ['-k'], '', { onStarted: ignore, onStderr: writeStderr });
     }
   }
 }
 
-/** stdin 写完即关；stdout 收齐（有上限）；stderr 继承；被信号终止按退出码 1 */
+function writeStderr(text: string): void {
+  process.stderr.write(text);
+}
+
+/** sudo -k 不跑入口，没有启动行可等 */
+function ignore(): void {
+  // 无事可做
+}
+
+interface StderrSink {
+  /** stderr 里出现入口的启动行时调一次；这一行不转给 onStderr */
+  readonly onStarted: () => void;
+  readonly onStderr: (text: string) => void;
+}
+
+/**
+ * stdin 写完即关；stdout 收齐（有上限）；stderr 按行转给 sink（sudo 的密码提示走 /dev/tty，不经这里）；
+ * 被信号终止按退出码 1
+ */
 function spawnCollecting(
   program: string,
   args: readonly string[],
   stdin: string,
-): Promise<{ readonly exitCode: number; readonly stdout: string }> {
+  sink: StderrSink,
+): Promise<{ readonly exitCode: number; readonly stdout: string; readonly isStarted: boolean }> {
   return new Promise((resolve, reject) => {
-    const child = spawn(program, args, { env: {}, stdio: ['pipe', 'pipe', 'inherit'] });
+    const child = spawn(program, args, { env: {}, stdio: ['pipe', 'pipe', 'pipe'] });
     const chunks: Buffer[] = [];
     let size = 0;
     let isOverLimit = false;
+    let isStarted = false;
+    let pending = '';
+    const flushLines = (isEnd: boolean): void => {
+      const lines = pending.split('\n');
+      pending = isEnd ? '' : (lines.pop() ?? '');
+      const shown: string[] = [];
+      const complete = isEnd ? lines.filter((each) => each !== '') : lines;
+      for (const line of complete) {
+        if (!isStarted && line === ADMIN_STARTED_MARK) {
+          isStarted = true;
+          sink.onStarted();
+        } else {
+          shown.push(line);
+        }
+      }
+      if (shown.length > 0) {
+        sink.onStderr(`${shown.join('\n')}\n`);
+      }
+    };
+    child.stderr.setEncoding('utf8');
+    child.stderr.on('data', (chunk: string) => {
+      pending += chunk;
+      flushLines(false);
+    });
     child.stdout.on('data', (chunk: Buffer) => {
       size += chunk.length;
       if (size > MAX_STDOUT_BYTES) {
@@ -120,11 +191,16 @@ function spawnCollecting(
       reject(new ProcessStartError(program, { cause: error }));
     });
     child.once('close', (code) => {
+      flushLines(true);
       if (isOverLimit) {
         reject(new AdminProtocolError(`stdout over ${String(MAX_STDOUT_BYTES)} bytes`));
         return;
       }
-      resolve({ exitCode: code ?? 1, stdout: Buffer.concat(chunks).toString('utf8') });
+      resolve({
+        exitCode: code ?? 1,
+        stdout: Buffer.concat(chunks).toString('utf8'),
+        isStarted,
+      });
     });
     child.stdin.end(stdin);
   });

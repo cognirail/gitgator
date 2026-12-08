@@ -17,9 +17,14 @@ import { selectAdminCatalog } from '../../i18n/admin-catalog.ts';
 import { selectCatalog } from '../../i18n/catalog.ts';
 import { truncateToWidth } from '../../i18n/terminal-width.ts';
 import { PromptUnavailableError } from '../../port/prompter.ts';
-import { RootEntryBrokenError, RootEntryNotInstalledError } from '../../port/root-runner.ts';
+import {
+  RootAuthenticationError,
+  RootEntryBrokenError,
+  RootEntryNotInstalledError,
+} from '../../port/root-runner.ts';
 import { COMMANDS, dispatch } from './commands.ts';
 import type { CliContext } from './context.ts';
+import { FeedbackRootRunner } from './feedback-root-runner.ts';
 import { LAUNCHER_ROOT, userConfigFile } from './source-checkout.ts';
 
 const SUDO = '/usr/bin/sudo';
@@ -58,13 +63,17 @@ async function assemble(): Promise<CliContext> {
         selectAdminCatalog(language).installMessage({ key: 'desktop.waitEnter' }),
       );
     }),
-    rootRunner: new SudoRootRunner({
-      installed: PRODUCTION_LAYOUT.entry,
-      repository: LAUNCHER_ROOT,
-      currentNode: process.execPath,
-      inspector: new NodePathInspector(),
-      sudo: SUDO,
-    }),
+    rootRunner: new FeedbackRootRunner(
+      new SudoRootRunner({
+        installed: PRODUCTION_LAYOUT.entry,
+        repository: LAUNCHER_ROOT,
+        currentNode: process.execPath,
+        inspector: new NodePathInspector(),
+        sudo: SUDO,
+      }),
+      prompter,
+      selectAdminCatalog(language),
+    ),
     runner,
     user: os.userInfo().username,
     home,
@@ -76,6 +85,9 @@ async function assemble(): Promise<CliContext> {
 function cliFailure(error: unknown): CliFailure | undefined {
   if (error instanceof RootEntryBrokenError) {
     return { code: 'rootEntryBroken', entry: error.entry };
+  }
+  if (error instanceof RootAuthenticationError) {
+    return { code: 'rootAuthFailed' };
   }
   if (error instanceof RootEntryNotInstalledError) {
     return { code: 'rootEntryNotInstalled', entry: error.entry };
