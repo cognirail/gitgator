@@ -9,12 +9,16 @@ import {
   parseDsclRecord,
   type AccountRecord,
 } from '../domain/gateway-account.ts';
-import { ENTRY_NEXT_SUFFIX, LEGACY_RELEASE, type InstallLayout } from '../domain/install-layout.ts';
+import {
+  ENTRY_NEXT_SUFFIX,
+  isOwnLink,
+  LEGACY_RELEASE,
+  type InstallLayout,
+} from '../domain/install-layout.ts';
 import {
   exactValuePattern,
   GITCONFIG_ABSENT_SUFFIX,
   GITCONFIG_BACKUP_SUFFIX,
-  isOwnHelperLink,
   PROBE_MARKERS,
   PUSH_PREFIXES,
   pushRouteKey,
@@ -46,8 +50,8 @@ const KEYCHAIN_ITEM_ABSENT = 44;
 const KEYCHAIN_MAX_DELETES = 200;
 
 export interface UninstallPaths {
+  /** 含 PATH 上的链接（layout.links） */
   readonly layout: InstallLayout;
-  readonly helperLink: string;
   readonly sudoersFile: string;
   /** /var/log/gitgator */
   readonly logDirectory: string;
@@ -355,18 +359,21 @@ export class Uninstall {
     );
   }
 
-  private helperLinkItem(): UninstallItem {
+  /** PATH 上的链接：只删 readlink 恰为 <入口>/<同名启动器> 的 */
+  private linkItems(): UninstallItem[] {
     const { paths, links, store } = this.dependencies;
-    return item(
-      'helperLink',
-      async () => {
-        if (isOwnHelperLink(await links.readLink(paths.helperLink), paths.layout.entry)) {
-          return decision('delete', paths.helperLink, 'own');
-        }
-        const reason = (await this.exists(paths.helperLink)) ? 'foreign' : 'absent';
-        return decision('skip', paths.helperLink, reason);
-      },
-      () => store.removeTree(paths.helperLink),
+    return paths.layout.links.map((link) =>
+      item(
+        `link:${path.basename(link)}`,
+        async () => {
+          if (isOwnLink(await links.readLink(link), paths.layout.entry, link)) {
+            return decision('delete', link, 'own');
+          }
+          const reason = (await this.exists(link)) ? 'foreign' : 'absent';
+          return decision('skip', link, reason);
+        },
+        () => store.removeTree(link),
+      ),
     );
   }
 
@@ -642,7 +649,7 @@ export class Uninstall {
         this.keychainItem(),
         ...this.gatewayHomeItems(),
         this.sudoersItem(),
-        this.helperLinkItem(),
+        ...this.linkItems(),
         ...this.entryItems(),
         ...(await this.releaseItems()),
         ...this.stateItems(),

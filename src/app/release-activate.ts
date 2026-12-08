@@ -1,5 +1,7 @@
 // activate（root）：暂存目录整份拷进 root 区、重算哈希等于你确认的值，解出钉值校验过的 node，
 // 组装版本目录 <releases>/<哈希> 并核执行链，最后原子换掉固定入口的链接。任何一步失败都不碰入口。
+// 改规则（isRulesOnly）另加一道：root 区副本里 policy/ 以外的文件必须与当前已装版本逐字节相同，挡住夹带代码。
+// 换入口后把提交 SHA 记进 <state>/release，改规则时 update 以它为 rev。
 import path from 'node:path';
 
 import {
@@ -7,9 +9,18 @@ import {
   GATEWAY_CONFIG_FILE,
   type GatewayConfig,
 } from '../domain/gateway-config.ts';
+import type { ActivateIssue } from '../domain/admin-issue.ts';
 import { ENTRY_NEXT_SUFFIX, LEGACY_RELEASE, type InstallLayout } from '../domain/install-layout.ts';
 import type { NodeArchive } from '../domain/node-runtime.ts';
-import { isManifestHash, NODE_ARCHIVE_FILE, releaseMode, RUNTIME_NODE } from '../domain/release.ts';
+import {
+  isCommitSha,
+  isManifestHash,
+  NODE_ARCHIVE_FILE,
+  POLICY_DIRECTORY,
+  RELEASE_STATE_FILE,
+  releaseMode,
+  RUNTIME_NODE,
+} from '../domain/release.ts';
 import type { FileSystem } from '../port/file-system.ts';
 import type { ProcessRunner } from '../port/process-runner.ts';
 import type { ReleaseStore } from '../port/release-store.ts';
@@ -23,17 +34,7 @@ const PRIVATE_FILE = 0o600;
 const SHARED_DIRECTORY = 0o755;
 const STAGING = 'staging';
 const EXTRACT = 'extract';
-
-export type ActivateIssue =
-  | { readonly code: 'badHash'; readonly hash: string }
-  | { readonly code: 'stagingNotAbsolute'; readonly staging: string }
-  | { readonly code: 'stagingUnreadable'; readonly staging: string }
-  | { readonly code: 'stagingIrregular'; readonly path: string }
-  | { readonly code: 'hashMismatch'; readonly expected: string; readonly actual: string }
-  | { readonly code: 'nodeChecksum' }
-  | { readonly code: 'nodeExtractFailed'; readonly detail: string }
-  | { readonly code: 'candidateRejected'; readonly lines: readonly string[] }
-  | { readonly code: 'entryIsFile'; readonly entry: string };
+const STATE_FILE_MODE = 0o644;
 
 export type ActivateOutcome =
   | {
@@ -42,8 +43,20 @@ export type ActivateOutcome =
       readonly removed: readonly string[];
       /** 删不掉、留在 releases 下的旧版本（不影响入口） */
       readonly left: readonly string[];
+      /** <state>/release 写成功没有；没写上时下次改规则会要求先跑 update */
+      readonly isCommitRecorded: boolean;
     }
   | { readonly kind: 'refused'; readonly issue: ActivateIssue };
+
+export interface ActivateRequest {
+  readonly hash: string;
+  /** update 打印的暂存目录（绝对路径） */
+  readonly staging: string;
+  /** 暂存目录导出自的提交（40 位十六进制），换入口后记进 <state>/release */
+  readonly commit: string;
+  /** 改规则：policy/ 以外必须与已装版本相同 */
+  readonly isRulesOnly: boolean;
+}
 
 export interface ActivateDependencies {
   readonly layout: InstallLayout;
@@ -111,6 +124,69 @@ export class ReleaseActivate {
         throw new Refusal({ code: 'stagingIrregular', path: entry.path });
       }
       await store.writeFile(target, content, PRIVATE_FILE);
+    }
+  }
+
+  /** 普通文件的相对路径，去掉 policy/ 与 isSkipped 命中的条目 */
+  private async codeFiles(
+    directory: string,
+    isSkipped: (relative: string) => boolean,
+  ): Promise<string[]> {
+    const entries = await this.dependencies.fileSystem.walk(directory);
+    return entries
+      .filter((entry) => entry.kind === 'file')
+      .map((entry) => entry.path)
+      .filter((relative) => relative.split('/', 1)[0] !== POLICY_DIRECTORY && !isSkipped(relative));
+  }
+
+  /** root 区副本（去掉下载包）与固定入口指向的版本目录（去掉 conf、runtime/）逐字节比，差异路径全部列出 */
+  private async ensureCodeUnchanged(): Promise<void> {
+    const { store, layout } = this.dependencies;
+    const runtime = path.dirname(RUNTIME_NODE);
+    let installed: string[];
+    try {
+      installed = await this.codeFiles(
+        layout.entry,
+        (relative) => relative === GATEWAY_CONFIG_FILE || relative.split('/', 1)[0] === runtime,
+      );
+    } catch {
+      throw new Refusal({ code: 'rulesOnlyNothingInstalled', entry: layout.entry });
+    }
+    const staged = await this.codeFiles(
+      this.rootStaging,
+      (relative) => relative === NODE_ARCHIVE_FILE,
+    );
+    const changed = new Set([
+      ...installed.filter((relative) => !staged.includes(relative)),
+      ...staged.filter((relative) => !installed.includes(relative)),
+    ]);
+    for (const relative of staged) {
+      if (installed.includes(relative)) {
+        const left = await store.readRegularFile(path.join(this.rootStaging, relative));
+        const right = await store.readRegularFile(path.join(layout.entry, relative));
+        if (Buffer.compare(left, right) !== 0) {
+          changed.add(relative);
+        }
+      }
+    }
+    if (changed.size > 0) {
+      throw new Refusal({
+        code: 'rulesOnlyCodeChanged',
+        paths: [...changed].toSorted((left, right) => left.localeCompare(right)),
+      });
+    }
+  }
+
+  /** 入口已换：记录失败不改变结论，只在结果里标出 */
+  private async recordCommit(commit: string): Promise<boolean> {
+    const { store, layout } = this.dependencies;
+    const file = path.join(layout.state, RELEASE_STATE_FILE);
+    try {
+      await store.writeFile(file, `${commit}\n`, STATE_FILE_MODE);
+      await store.setRootOwner(file);
+      return true;
+    } catch {
+      return false;
     }
   }
 
@@ -214,11 +290,15 @@ export class ReleaseActivate {
     return left;
   }
 
-  async run(hash: string, staging: string): Promise<ActivateOutcome> {
+  async run(request: ActivateRequest): Promise<ActivateOutcome> {
+    const { hash, staging, commit, isRulesOnly } = request;
     const { fileSystem, store, layout, verifyCandidate } = this.dependencies;
     try {
       if (!isManifestHash(hash)) {
         throw new Refusal({ code: 'badHash', hash });
+      }
+      if (!isCommitSha(commit)) {
+        throw new Refusal({ code: 'badCommit', commit });
       }
       if (!path.isAbsolute(staging)) {
         throw new Refusal({ code: 'stagingNotAbsolute', staging });
@@ -232,6 +312,9 @@ export class ReleaseActivate {
           actual: typeof actual === 'string' ? actual : actual.path,
         });
       }
+      if (isRulesOnly) {
+        await this.ensureCodeUnchanged();
+      }
       const node = await this.extractNode();
       const release = await this.assemble(hash, node);
       const rejection = await verifyCandidate(release);
@@ -243,12 +326,14 @@ export class ReleaseActivate {
       const existing = await store.list(layout.releases);
       const stale = existing.filter((other) => other !== name);
       await this.switchEntry(release);
+      const isCommitRecorded = await this.recordCommit(commit);
       const left = await this.removeStale(stale);
       return {
         kind: 'activated',
         release,
         removed: stale.filter((other) => !left.includes(other)),
         left,
+        isCommitRecorded,
       };
     } catch (error) {
       if (error instanceof Refusal) {

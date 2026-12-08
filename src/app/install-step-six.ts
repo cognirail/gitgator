@@ -4,6 +4,7 @@
 //   finish  — 每个 owner 的 canary 经网关推一次都成功，写完成标记。
 import path from 'node:path';
 
+import type { StepSixIssue } from '../domain/admin-issue.ts';
 import type { UserConfig } from '../domain/config.ts';
 import { isSameOwner, type GithubRepository } from '../domain/github.ts';
 import { isReadRouteOn } from '../domain/read-route.ts';
@@ -27,13 +28,6 @@ export const REVOKE_PAGES = [
   'https://github.com/settings/personal-access-tokens',
   'https://github.com/settings/applications',
 ] as const;
-
-export type StepSixIssue =
-  | { readonly code: 'stageFiveMissing' }
-  | { readonly code: 'probeAllowMissing'; readonly marker: string }
-  | { readonly code: 'readRouteOff' }
-  | { readonly code: 'canaryMissing'; readonly owner: string }
-  | { readonly code: 'canaryPushFailed'; readonly canary: string; readonly detail: string };
 
 export type StepSixPrepared =
   | { readonly kind: 'ready'; readonly isInternetPasswordFound: boolean }

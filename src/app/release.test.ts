@@ -22,9 +22,10 @@ import { NodeReleaseStore } from '../adapter/node-release-store.ts';
 import type { GatewayConfig } from '../domain/gateway-config.ts';
 import { LEGACY_RELEASE, type InstallLayout } from '../domain/install-layout.ts';
 import type { NodeArchive } from '../domain/node-runtime.ts';
+import { LAUNCHERS } from '../domain/release.ts';
 import { GIT, GitFixture } from '../testing/git-fixture.ts';
 
-import { ReleaseActivate } from './release-activate.ts';
+import { ReleaseActivate, type ActivateOutcome } from './release-activate.ts';
 import { ReleaseUpdate, type UpdateOutcome } from './release-update.ts';
 
 const fixtures: GitFixture[] = [];
@@ -57,13 +58,8 @@ function world(): World {
   fixtures.push(fixture);
   const root = realpathSync(fixture.root);
   fixture.write('src/entry/gateway/serve.ts', 'export {};\n');
-  for (const launcher of [
-    'gitgator-serve',
-    'hooks/pre-receive',
-    'git-remote-gitgator',
-    'git-credential-gitgator',
-  ]) {
-    fixture.write(`launcher/${launcher}`, `#!/bin/sh\n# ${launcher}\n`);
+  for (const launcher of LAUNCHERS.keys()) {
+    fixture.write(launcher, `#!/bin/sh\n# ${launcher}\n`);
   }
   fixture.write('README.md', 'not exported\n');
   fixture.commit('init');
@@ -91,6 +87,7 @@ function world(): World {
     entry: path.join(root, 'libexec', 'gitgator'),
     releases: path.join(root, 'libexec', 'gitgator-releases'),
     state: path.join(root, 'state'),
+    links: [],
   };
   mkdirSync(path.join(root, 'libexec'));
   mkdirSync(path.join(root, 'tmp'));
@@ -144,10 +141,34 @@ function activator(w: World, rejection: readonly string[] = []): ReleaseActivate
   });
 }
 
-async function staged(w: World): Promise<{ staging: string; hash: string }> {
+/** 只需格式合法的场景；记录与改规则用例用 update 给出的真实提交 */
+const ANY_COMMIT = 'c'.repeat(40);
+
+interface Staged {
+  readonly staging: string;
+  readonly hash: string;
+  readonly commit: string;
+}
+
+async function staged(w: World): Promise<Staged> {
   const outcome = await update(w);
   assert.equal(outcome.kind, 'staged');
   return outcome;
+}
+
+/** 普通激活（不是改规则）；提交默认取暂存时的那个 */
+function activate(
+  activator: ReleaseActivate,
+  hash: string,
+  staging: string,
+  options: { readonly commit?: string; readonly isRulesOnly?: boolean } = {},
+): Promise<ActivateOutcome> {
+  return activator.run({
+    hash,
+    staging,
+    commit: options.commit ?? ANY_COMMIT,
+    isRulesOnly: options.isRulesOnly ?? false,
+  });
 }
 
 function mode(file: string): number {
@@ -205,7 +226,7 @@ void test('update 拒绝：版本不是提交、关键字无效、word: 为空�
 void test('首装：入口是指向版本目录的链接，版本目录权限、conf、解出的 node 都对', async () => {
   const w = world();
   const { staging, hash } = await staged(w);
-  const outcome = await activator(w).run(hash, staging);
+  const outcome = await activate(activator(w), hash, staging);
   assert.equal(outcome.kind, 'activated');
   const { release } = outcome;
   assert.equal(path.dirname(release), w.layout.releases);
@@ -232,13 +253,13 @@ void test('从旧版真目录迁移：旧目录挪到 legacy；下一次激活�
   mkdirSync(w.layout.entry);
   writeFileSync(path.join(w.layout.entry, 'push-scan.pl'), 'old\n');
   const first = await staged(w);
-  const activated = await activator(w).run(first.hash, first.staging);
+  const activated = await activate(activator(w), first.hash, first.staging);
   assert.equal(activated.kind, 'activated');
   const legacy = path.join(w.layout.releases, LEGACY_RELEASE);
   assert.equal(readFileSync(path.join(legacy, 'push-scan.pl'), 'utf8'), 'old\n');
   assert.equal(existsSync(path.join(w.layout.entry, 'push-scan.pl')), false);
   const second = await staged(w);
-  const again = await activator(w).run(second.hash, second.staging);
+  const again = await activate(activator(w), second.hash, second.staging);
   assert.equal(again.kind, 'activated');
   assert.equal(existsSync(legacy), false);
   const releases = execFileSync('/bin/ls', [w.layout.releases], { encoding: 'utf8' }).trim();
@@ -248,32 +269,79 @@ void test('从旧版真目录迁移：旧目录挪到 legacy；下一次激活�
 void test('activate 拒绝且不碰入口：哈希格式错、暂存区被改、含链接、执行链不过', async () => {
   const w = world();
   const { staging, hash } = await staged(w);
-  const badHash = await activator(w).run('../../etc', staging);
+  const badHash = await activate(activator(w), '../../etc', staging);
   assert.equal(badHash.kind === 'refused' && badHash.issue.code, 'badHash');
   const pointer = path.join(w.root, 'staging-link');
   symlinkSync(staging, pointer);
-  const viaLink = await activator(w).run(hash, pointer);
+  const viaLink = await activate(activator(w), hash, pointer);
   assert.deepEqual(viaLink.kind === 'refused' && viaLink.issue, {
     code: 'stagingIrregular',
     path: '.',
   });
-  const relative = await activator(w).run(hash, 'tmp/x');
+  const relative = await activate(activator(w), hash, 'tmp/x');
   assert.equal(relative.kind === 'refused' && relative.issue.code, 'stagingNotAbsolute');
-  const rejected = await activator(w, ['writable /x']).run(hash, staging);
+  const rejected = await activate(activator(w, ['writable /x']), hash, staging);
   assert.deepEqual(rejected.kind === 'refused' && rejected.issue, {
     code: 'candidateRejected',
     lines: ['writable /x'],
   });
   assert.deepEqual(execFileSync('/bin/ls', ['-A', w.layout.releases], { encoding: 'utf8' }), '');
   appendFileSync(path.join(staging, 'policy', 'allow'), 'x');
-  const changed = await activator(w).run(hash, staging);
+  const changed = await activate(activator(w), hash, staging);
   assert.equal(changed.kind === 'refused' && changed.issue.code, 'hashMismatch');
   symlinkSync('/etc/hosts', path.join(staging, 'policy', 'extra'));
-  const linked = await activator(w).run(hash, staging);
+  const linked = await activate(activator(w), hash, staging);
   assert.deepEqual(linked.kind === 'refused' && linked.issue, {
     code: 'stagingIrregular',
     path: 'policy/extra',
   });
   assert.equal(existsSync(w.layout.entry), false);
   assert.equal(existsSync(path.join(w.layout.state, 'staging')), false);
+});
+
+void test('激活后把提交记进 <state>/release；提交格式不对拒绝', async () => {
+  const w = world();
+  const { staging, hash, commit } = await staged(w);
+  const bad = await activate(activator(w), hash, staging, { commit: 'HEAD' });
+  assert.deepEqual(bad.kind === 'refused' && bad.issue, { code: 'badCommit', commit: 'HEAD' });
+  const done = await activate(activator(w), hash, staging, { commit });
+  assert.equal(done.kind === 'activated' && done.isCommitRecorded, true);
+  assert.equal(readFileSync(path.join(w.layout.state, 'release'), 'utf8'), `${commit}\n`);
+});
+
+void test('改规则：只有 policy/ 变了才放行；代码变了列出差异路径拒绝；没装过拒绝', async () => {
+  const w = world();
+  const first = await staged(w);
+  const nothing = await activate(activator(w), first.hash, first.staging, {
+    commit: first.commit,
+    isRulesOnly: true,
+  });
+  assert.deepEqual(nothing.kind === 'refused' && nothing.issue, {
+    code: 'rulesOnlyNothingInstalled',
+    entry: w.layout.entry,
+  });
+  const installed = await activate(activator(w), first.hash, first.staging, {
+    commit: first.commit,
+  });
+  assert.equal(installed.kind, 'activated');
+  appendFileSync(path.join(w.configDirectory, 'keywords'), 'projecty\n');
+  const rules = await staged(w);
+  const ruled = await activate(activator(w), rules.hash, rules.staging, {
+    commit: rules.commit,
+    isRulesOnly: true,
+  });
+  assert.equal(ruled.kind, 'activated');
+  w.fixture.write('src/entry/gateway/serve.ts', 'export const smuggled = 1;\n');
+  w.fixture.write('src/extra.ts', 'export {};\n');
+  w.fixture.commit('code change');
+  const code = await staged(w);
+  const smuggled = await activate(activator(w), code.hash, code.staging, {
+    commit: code.commit,
+    isRulesOnly: true,
+  });
+  assert.deepEqual(smuggled.kind === 'refused' && smuggled.issue, {
+    code: 'rulesOnlyCodeChanged',
+    paths: ['src/entry/gateway/serve.ts', 'src/extra.ts'],
+  });
+  assert.equal(realpathSync(w.layout.entry), ruled.release);
 });

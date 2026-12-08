@@ -1,0 +1,4 @@
+#!/usr/local/libexec/gitgator/runtime/node --disable-sigusr1
+// 只读 gh 入口的启动器：以你的账号运行，安装后位于 <lib>/gh-read，/usr/local/bin/gh-read 链到这里。
+// 不 env -i：gh 要继承 TTY、PATH、GH_* 配置；只加载同目录 src 下的入口。
+import('./src/entry/cli/gh-read.ts');

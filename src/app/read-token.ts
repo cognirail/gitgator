@@ -2,6 +2,7 @@
 // 已有令牌过得了 read gate 且剩余 ≥ 30 天就保留；否则让你申请新令牌：候选令牌先过 read gate，再存 Keychain 并读回核对。
 import path from 'node:path';
 
+import type { ReadTokenIssue } from '../domain/admin-issue.ts';
 import type { UserConfig } from '../domain/config.ts';
 import { GITCONFIG_ABSENT_SUFFIX, GITCONFIG_BACKUP_SUFFIX } from '../domain/push-route.ts';
 import {
@@ -16,12 +17,7 @@ import {
   SCP_GITHUB,
   type ReadRouteValues,
 } from '../domain/read-route.ts';
-import {
-  isReadTokenFormat,
-  isReadTokenFresh,
-  readTokenRequestUrl,
-  type ReadGateVerdict,
-} from '../domain/read-token.ts';
+import { isReadTokenFormat, isReadTokenFresh, readTokenRequestUrl } from '../domain/read-token.ts';
 import { isTokenFormat } from '../domain/write-token.ts';
 import type { LocalFiles } from '../port/local-files.ts';
 import type { ReadTokenKeychain } from '../port/read-token-keychain.ts';
@@ -31,15 +27,6 @@ import { runReadGate, type ReadGateDependencies } from './read-gate.ts';
 
 const PRIVATE_FILE = 0o600;
 const STAGE_FIVE = 'stage5';
-
-export type ReadTokenIssue =
-  | { readonly code: 'stageFiveMissing' }
-  | { readonly code: 'readRouteFailed' }
-  | { readonly code: 'tokenNotGiven'; readonly owner: string }
-  | { readonly code: 'badTokenFormat'; readonly owner: string }
-  | { readonly code: 'readGateFailed'; readonly owner: string; readonly verdict: ReadGateVerdict }
-  | { readonly code: 'keychainWriteFailed'; readonly owner: string }
-  | { readonly code: 'keychainMismatch'; readonly owner: string };
 
 export type ReadTokenOutcome =
   | { readonly kind: 'done'; readonly kept: readonly string[]; readonly issued: readonly string[] }

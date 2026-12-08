@@ -2,6 +2,7 @@
 
 export type DoctorCheckId =
   | 'gatewayCheck'
+  | 'legacyInstall'
   | 'legacySnapshots'
   | 'pushRoute'
   | 'helperLink'

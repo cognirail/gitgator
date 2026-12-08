@@ -4,6 +4,7 @@
 // 直推失败删掉 .new、正式文件不动；切换每步查结果，失败报出停在哪一步。
 import path from 'node:path';
 
+import type { RotateIssue, SwitchStep } from '../domain/admin-issue.ts';
 import type { UserConfig } from '../domain/config.ts';
 import { GATEWAY_ACCOUNT } from '../domain/gateway-account.ts';
 import { isSameOwner, type GithubRepository } from '../domain/github.ts';
@@ -20,7 +21,7 @@ import type { PathInspector } from '../port/path-inspector.ts';
 import type { ProcessRunner, RunResult } from '../port/process-runner.ts';
 import type { ReleaseStore } from '../port/release-store.ts';
 
-import { verifyToken, writeNextCredentials, type TokenIssue } from './canary-credentials.ts';
+import { verifyToken, writeNextCredentials } from './canary-credentials.ts';
 import { readCanaryState } from './canary-state.ts';
 import { readUserConfig, UserShell } from './canary-user.ts';
 import { AUTH_HEADER_FILE, PENDING_REVOKE_DIRECTORY } from './gateway-check.ts';
@@ -44,18 +45,6 @@ export interface RotatePaths {
   /** 生产 https://github.com/ */
   readonly upstreamBase: string;
 }
-
-export type SwitchStep = 'pendingDirectory' | 'retireHeader' | 'credentials' | 'header';
-
-export type RotateIssue =
-  | TokenIssue
-  | { readonly code: 'configUnreadable'; readonly file: string }
-  | { readonly code: 'configInvalid'; readonly file: string }
-  | { readonly code: 'noCanaryState' }
-  | { readonly code: 'homeUnexpected'; readonly home: string }
-  | { readonly code: 'canaryNotOwnPrivate'; readonly canary: string }
-  | { readonly code: 'directPushFailed'; readonly canary: string; readonly output: string }
-  | { readonly code: 'switchFailed'; readonly step: SwitchStep };
 
 export type RotateOutcome =
   | {

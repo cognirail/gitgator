@@ -13,13 +13,14 @@ import {
   type DoctorFix,
   type DoctorReport,
 } from '../domain/doctor-check.ts';
+import { linkTarget } from '../domain/install-layout.ts';
 import { redactRemoteUrl } from '../domain/remote-url.ts';
 import { FileNotFoundError, type FileSystem } from '../port/file-system.ts';
 import type { LinkReader } from '../port/link-reader.ts';
 import type { PathInspector } from '../port/path-inspector.ts';
 import type { ProcessRunner, RunResult } from '../port/process-runner.ts';
 import type { UserGitConfig } from '../port/user-git-config.ts';
-import { isHelperLinkOwn, isPushRouteConfigured } from './install-step-seven.ts';
+import { isLinkOwn, isPushRouteConfigured } from './install-step-seven.ts';
 
 const TIMEOUT_MS = 60_000;
 const LOG_DAYS = 7;
@@ -34,7 +35,8 @@ export type ReadGateResult =
 
 export interface DoctorPaths {
   readonly entry: string;
-  readonly helperLink: string;
+  /** PATH 上的链接（生产 PRODUCTION_LAYOUT.links） */
+  readonly links: readonly string[];
   /** /var/db/gitgator */
   readonly state: string;
   /** 已展开 ~ 的 scan_root */
@@ -303,6 +305,25 @@ export class Doctor {
     }
   }
 
+  /**
+   * PATH 上的每个链接：缺了 → install 7 补建（state=missing）；
+   * 位置上有别的东西 → install 7 会拒，要你先看清移走（state=foreign，不给自动修复）
+   */
+  private async checkLinks(findings: Findings): Promise<void> {
+    const { paths, links, inspector } = this.dependencies;
+    for (const link of paths.links) {
+      if (await isLinkOwn(links, link, paths.entry)) {
+        continue;
+      }
+      const detail = { link, entry: linkTarget(paths.entry, link) };
+      if ((await inspector.status(link)) === undefined) {
+        findings.fail('helperLink', { ...detail, state: 'missing' }, 'install7');
+      } else {
+        findings.fail('helperLink', { ...detail, state: 'foreign' });
+      }
+    }
+  }
+
   private async checkStageSeven(
     findings: Findings,
     repositories: readonly string[],
@@ -318,7 +339,7 @@ export class Doctor {
   }
 
   async run(): Promise<DoctorReport> {
-    const { paths, inspector, links, gitConfig, gatewayCheck } = this.dependencies;
+    const { paths, inspector, gitConfig, gatewayCheck } = this.dependencies;
     const findings = new Findings();
     const gateway = await gatewayCheck();
     if (!gateway.ok) {
@@ -329,12 +350,18 @@ export class Doctor {
     if (snapshotNames.length > 0) {
       findings.fail('legacySnapshots', { path: snapshots });
     }
+    // 旧版安装的固定入口是真目录：PATH 链接要指向的启动器不在里面，先 update 迁移再谈链接
+    const entryStatus = await inspector.status(paths.entry);
+    const isLegacyInstall = entryStatus?.kind === 'directory';
+    if (isLegacyInstall) {
+      findings.fail('legacyInstall', { entry: paths.entry });
+    }
     const isSevenDone = await this.isStageDone(7);
     if (isSevenDone && !(await isPushRouteConfigured(gitConfig))) {
       findings.fail('pushRoute', {}, 'install7');
     }
-    if (isSevenDone && !(await isHelperLinkOwn(links, paths.helperLink, paths.entry))) {
-      findings.fail('helperLink', { link: paths.helperLink, entry: paths.entry }, 'install7');
+    if (isSevenDone && !isLegacyInstall) {
+      await this.checkLinks(findings);
     }
     if (await this.isStageDone(6)) {
       await this.checkStageSix(findings);

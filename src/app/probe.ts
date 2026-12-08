@@ -3,6 +3,7 @@
 // 且只读令牌过 read gate、经网关仍推得上。通过就写 ~/.gitgator-probe-<allow|deny>。
 import path from 'node:path';
 
+import type { ProbeIssue, ProbeChannelResult } from '../domain/admin-issue.ts';
 import type { UserConfig } from '../domain/config.ts';
 import { isSameOwner, type GithubRepository } from '../domain/github.ts';
 import {
@@ -12,7 +13,6 @@ import {
   judgeSshProbe,
   type ProbeOutcome,
 } from '../domain/read-route.ts';
-import type { ReadGateVerdict } from '../domain/read-token.ts';
 import type { CanaryPush, PushAttempt } from '../port/canary-push.ts';
 import type { GithubContents } from '../port/github-contents.ts';
 import type { LocalFiles } from '../port/local-files.ts';
@@ -23,20 +23,8 @@ const MARKER_MODE = 0o600;
 
 export type ProbeWant = 'allow' | 'deny';
 
-export interface ProbeResult {
-  readonly owner: string;
-  readonly channel: 'ssh' | 'https' | 'api';
-  readonly outcome: ProbeOutcome | 'ratelimit';
-}
-
-export type ProbeIssue =
-  | { readonly code: 'canaryMissing'; readonly owner: string }
-  | { readonly code: 'probeFailed'; readonly results: readonly ProbeResult[] }
-  | { readonly code: 'readGateFailed'; readonly owner: string; readonly verdict: ReadGateVerdict }
-  | { readonly code: 'canaryPushFailed'; readonly canary: string; readonly detail: string };
-
 export type ProbeOutcomeReport =
-  | { readonly kind: 'passed'; readonly results: readonly ProbeResult[] }
+  | { readonly kind: 'passed'; readonly results: readonly ProbeChannelResult[] }
   | { readonly kind: 'refused'; readonly issue: ProbeIssue };
 
 export interface ProbeDependencies {
@@ -86,7 +74,7 @@ export class Probe {
     owner: string,
     canary: GithubRepository,
     token: string | undefined,
-  ): Promise<readonly ProbeResult[]> {
+  ): Promise<readonly ProbeChannelResult[]> {
     const { push } = this.dependencies;
     const slug = `${canary.owner}/${canary.name}`;
     const ssh = await push.direct(slug, 'ssh');
@@ -128,7 +116,7 @@ export class Probe {
       canaries.push([owner, canary]);
     }
     const token = await ghToken();
-    const results: ProbeResult[] = [];
+    const results: ProbeChannelResult[] = [];
     for (const [owner, canary] of canaries) {
       results.push(...(await this.probeOwner(owner, canary, token)));
     }

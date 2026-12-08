@@ -13,6 +13,8 @@ export const PACKAGE_JSON = '{ "type": "module" }\n';
 /** 仓里 launcher/ 下的启动器 → 版本目录里的位置 */
 export const LAUNCHERS: ReadonlyMap<string, string> = new Map([
   ['launcher/gitgator-serve', 'gitgator-serve'],
+  ['launcher/gitgator', 'gitgator'],
+  ['launcher/gh-read', 'gh-read'],
   ['launcher/hooks/pre-receive', 'hooks/pre-receive'],
   ['launcher/git-remote-gitgator', 'git-remote-gitgator'],
   ['launcher/git-credential-gitgator', 'git-credential-gitgator'],
@@ -38,6 +40,17 @@ const MANIFEST_HASH = /^[0-9a-f]{16}$/;
 export function isManifestHash(text: string): boolean {
   return MANIFEST_HASH.test(text);
 }
+
+const COMMIT_SHA = /^[0-9a-f]{40}$/;
+
+export function isCommitSha(text: string): boolean {
+  return COMMIT_SHA.test(text);
+}
+
+/** <state>/release：activate 成功后由 root 写入已装版本的提交 SHA，改规则时 update 以它为 rev（不顺带升级代码） */
+export const RELEASE_STATE_FILE = 'release';
+/** 版本目录里的策略目录：改规则（activate --rules-only）只许这里变 */
+export const POLICY_DIRECTORY = 'policy';
 
 export type PolicyInputIssue =
   { readonly code: 'keywordsEmpty' } | { readonly code: 'keywordWordEmpty'; readonly line: number };

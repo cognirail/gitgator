@@ -93,6 +93,16 @@ void test('file content keyword hits case-insensitively; commit message, author 
   );
 });
 
+void test('a hit in a path with whitespace quotes the path so its end is visible', async () => {
+  const fixture = newFixture();
+  fixture.write('my notes.txt', 'has AcmeCorp inside\n');
+  const hits = rulesHit(await scan(fixture, fixture.commit('init')));
+  assert.ok(
+    hits.some((hit) => hit.startsWith('"my notes.txt" (') && hit.endsWith(':1 kw:acmecorp')),
+    hits.join('\n'),
+  );
+});
+
 void test('word: keywords match whole words only, hyphen counts as a boundary', async () => {
   const fixture = newFixture();
   fixture.write('a.txt', 'widget\n');

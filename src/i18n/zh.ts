@@ -58,10 +58,10 @@ export const ZH: Catalog = {
         return `认不出的 GitHub 仓：${reason.url}`;
       }
       case 'siblingRemoteRefused': {
-        return `本仓还有 ${reason.host} 的 remote，按 refuse_remote_hosts 拒推 GitHub`;
+        return `本仓还有 ${reason.host} 的 remote（${reason.remote}），按 refuse_remote_hosts 拒推 GitHub；确需推送就删掉那个 remote，或从 ${CONFIG_FILE} 的 refuse_remote_hosts 去掉 ${reason.host}`;
       }
       case 'ownerNotAllowed': {
-        return `${reason.owner} 不在 owners：gitGator 只经网关写 owners 里的 GitHub 仓`;
+        return `${reason.owner} 不在 owners：gitGator 只经网关写 owners 里的 GitHub 仓；要写它的仓就在 ${CONFIG_FILE} 的 owners 加上它`;
       }
       case 'sshCommandUnsafe': {
         return `${reason.source} 的 SSH 命令带引号或 shell 元字符：核不了 ${reason.host} 的实际目的地，不放行`;

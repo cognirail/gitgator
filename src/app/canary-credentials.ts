@@ -2,6 +2,7 @@
 // 再改属主为 gitgator。上次失败留下的同名暂存文件（家目录 700，只有 gitgator 与 root 能放）先删再建。
 import path from 'node:path';
 
+import type { TokenIssue } from '../domain/admin-issue.ts';
 import { GATEWAY_ACCOUNT } from '../domain/gateway-account.ts';
 import {
   AUTH_HEADER_NEXT,
@@ -10,17 +11,12 @@ import {
   gitCredentialsText,
   isTokenFormat,
   judgeWriteToken,
-  type WriteTokenVerdict,
 } from '../domain/write-token.ts';
 import type { GithubAccount } from '../port/github-account.ts';
 import type { ReleaseStore } from '../port/release-store.ts';
 
 const CREDENTIAL_MODE = 0o600;
 const HEADER_PREFIX = 'Authorization: token ';
-
-export type TokenIssue =
-  | { readonly code: 'tokenFormat' }
-  | { readonly code: 'tokenRejected'; readonly verdict: Exclude<WriteTokenVerdict, { ok: true }> };
 
 /** 格式 + GET /user（200、scope 恰为 repo, workflow、login 相同）；返回值不含令牌 */
 export async function verifyToken(

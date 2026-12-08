@@ -131,6 +131,9 @@ void test('有快照：三键还原成改写前的值，快照删掉，报告里
     `readRoute:${READ_USE_HTTP_PATH} restore:originallyAbsent`,
     'readRouteSnapshots delete:readRouteSnapshots',
   ]);
+  // 这一行删的是快照文件，清单对象要写它们，不能写成 gitconfig 本身
+  const snapshotRow = rows.find((row) => row.id === 'readRouteSnapshots');
+  assert.equal(snapshotRow?.target.includes(`${h.gitconfig}${ROUTE_ORIGINAL_SUFFIX}`), true);
   assert.deepEqual(values(h.gitconfig, READ_HELPER), ['osxkeychain']);
   assert.deepEqual(values(h.gitconfig, READ_INSTEAD_OF), []);
   assert.deepEqual(values(h.gitconfig, READ_USE_HTTP_PATH), []);

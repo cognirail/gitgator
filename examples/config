@@ -1,5 +1,5 @@
 # gitGator 配置：放到 ~/.config/gitgator/config。只认下面这些键，一行一个 key = value，# 开头为注释。
-# install / update 以 root 运行时也会读它：bin/gitgator 只按键校验取值，绝不 source 这个文件。
+# install / update 以 root 运行时也会读它：gitgator 只按键校验取值，绝不 source 这个文件。
 
 # 必填：哪些 GitHub 账号 / 组织的仓走网关（空格分隔）。login 必须也在里面。推往不在这里的 GitHub owner 一律拒绝。
 owners = your-login your-org
@@ -10,8 +10,8 @@ login = your-login
 # 必填：经网关推上去的提交，author 和 committer 都必须是这个身份。
 identity = Your Name <12345+your-login@users.noreply.github.com>
 
-# 可选：界面语言，zh 或 en；install --init 第一步第一问会问，没写按 zh。
-# bin/gitgator 只看这里、不看环境变量；改了要 bin/gitgator update + activate，网关的提示才跟着换。
+# 可选：界面语言，zh 或 en；gitgator install 第一问会问，没写按 zh。
+# gitgator 只看这里、不看环境变量；改了要 gitgator update，网关的提示才跟着换。
 # lang = zh
 
 # 可选：check 列本地仓推送分流时从哪里找仓（往下 5 层），默认 ~。
@@ -21,8 +21,11 @@ identity = Your Name <12345+your-login@users.noreply.github.com>
 # refuse_remote_hosts = git.example.com
 
 # 可选：放行名单。推往这些主机原样推送、不扫描；不在名单里的非 GitHub 主机一律拒推。
-# 只写主机名（小写），可用 *. 前缀匹配子域；不能匹配 github.com。写成空值（pass_hosts =）= 问过了、不放行任何主机。改完 bin/gitgator update + activate 才生效。
+# 只写主机名（小写），可用 *. 前缀匹配子域；不能匹配 github.com。写成空值（pass_hosts =）= 问过了、不放行任何主机。用 gitgator pass 改会自动生效；手改后要 gitgator update。
 # pass_hosts = git.example.com *.gitlab.example.com
 
 # 第 5 步自动写入：每个 owner 一个私有 canary 仓（owner/repo），只认这里列的。GitHub 上已有同名仓时自动换名（gitgator-canary-2 …）。
 # canary = your-login/gitgator-canary your-org/gitgator-canary
+
+# install 自动写入：源码 checkout 的绝对路径（不经链接、含 .git）。PATH 上的 gitgator 指向已装版本，update 与改规则从这里导出。
+# source = /Users/you/code/gitgator

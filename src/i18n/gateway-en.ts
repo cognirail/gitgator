@@ -122,7 +122,7 @@ function renderTarget(issue: TargetIssue): string {
       return `unrecognized repo identifier: ${issue.raw}`;
     }
     case 'ownerNotAllowed': {
-      return `${issue.owner} is not in owners: gitGator writes via the gateway only to GitHub repos in owners`;
+      return `${issue.owner} is not in owners: the gateway judges by the activated policy (owners from ~/.config/gitgator/config); add it there, then run gitgator update`;
     }
   }
 }

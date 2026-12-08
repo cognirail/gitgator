@@ -1,8 +1,1 @@
 pnpm-lock.yaml
-# 旧 bash/perl 实现与旧文档：批 5 删除或重写时一并移出本表
-bin/
-libexec/
-test/
-docs/
-README.md
-README.zh-CN.md

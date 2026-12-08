@@ -1,13 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import {
-  exactValuePattern,
-  isOwnHelperLink,
-  isPushRouteOn,
-  PUSH_PREFIXES,
-  pushRouteKey,
-} from './push-route.ts';
+import { exactValuePattern, isPushRouteOn, PUSH_PREFIXES, pushRouteKey } from './push-route.ts';
 
 function routes(
   override: Readonly<Record<string, readonly string[] | undefined>> = {},
@@ -29,13 +23,6 @@ void test('四个键各恰好一个值、等于前缀本身才算改写在', () 
   assert.equal(isPushRouteOn(routes({ [scp]: undefined })), false);
   assert.equal(isPushRouteOn(routes({ [ssh]: ['ssh://', 'ssh://'] })), false);
   assert.equal(isPushRouteOn(routes({ [https]: ['http://'] })), false);
-});
-
-void test('helper 链接归属：readlink 恰为 <入口>/git-remote-gitgator', () => {
-  const entry = '/usr/local/libexec/gitgator';
-  assert.equal(isOwnHelperLink(`${entry}/git-remote-gitgator`, entry), true);
-  assert.equal(isOwnHelperLink(`${entry}/../gitgator/git-remote-gitgator`, entry), false);
-  assert.equal(isOwnHelperLink(undefined, entry), false);
 });
 
 void test('值正则逐字转义：. 与 / 不当通配', () => {

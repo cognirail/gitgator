@@ -1,7 +1,15 @@
 // doctor：真文件系统（临时目录）与真 git；helper 用打印固定分流结果的脚本代替，要碰网关账号与真 GitHub 的几项注入。
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
@@ -58,11 +66,14 @@ function world(overrides: Partial<DoctorDependencies> = {}): World {
   roots.push(root);
   const home = path.join(root, 'home');
   const scan = path.join(home, 'code');
+  // 新布局：固定入口是指向版本目录的链接
+  const release = path.join(root, 'libexec', 'gitgator-releases', 'r1');
   const entry = path.join(root, 'libexec', 'gitgator');
   const state = path.join(root, 'state');
-  for (const directory of [scan, entry, state, path.join(root, 'bin')]) {
+  for (const directory of [scan, release, state, path.join(root, 'bin')]) {
     mkdirSync(directory, { recursive: true });
   }
+  symlinkSync(release, entry);
   writeFileSync(path.join(state, 'stage6'), 'x\n');
   writeFileSync(path.join(state, 'stage7'), 'x\n');
   writeFileSync(
@@ -72,8 +83,12 @@ function world(overrides: Partial<DoctorDependencies> = {}): World {
       mode: 0o755,
     },
   );
-  const helperLink = path.join(root, 'bin', 'git-remote-gitgator');
-  symlinkSync(`${entry}/git-remote-gitgator`, helperLink);
+  const links = ['git-remote-gitgator', 'gitgator', 'gh-read'].map((name) =>
+    path.join(root, 'bin', name),
+  );
+  for (const link of links) {
+    symlinkSync(`${entry}/${path.basename(link)}`, link);
+  }
   writeFileSync(
     path.join(home, '.gitconfig'),
     `${ROUTE_CONFIG}[user]\n\tname = Halo\n\temail = halo@example.com\n`,
@@ -83,7 +98,7 @@ function world(overrides: Partial<DoctorDependencies> = {}): World {
   const dependencies: DoctorDependencies = {
     paths: {
       entry,
-      helperLink,
+      links,
       state,
       scanRoot: scan,
       routeLog: path.join(home, '.local', 'state', 'gitgator', 'route.jsonl'),
@@ -168,7 +183,7 @@ void test('修复项去重并按 install7 → install5 → readToken 排；快�
       ),
     readRouteOk: () => Promise.resolve(false),
   });
-  rmSync(w.dependencies.paths.helperLink);
+  rmSync(w.dependencies.paths.links[0] ?? '');
   const report = await new Doctor(w.dependencies).run();
   assert.deepEqual(
     report.findings.map((finding) => [finding.id, finding.severity]),
@@ -186,9 +201,32 @@ void test('第 7 步没做完：不查改写、helper、推送目的地与日志
   const w = world();
   rmSync(path.join(w.dependencies.paths.state, 'stage7'));
   writeFileSync(path.join(w.home, '.gitconfig'), '');
-  rmSync(w.dependencies.paths.helperLink);
+  for (const link of w.dependencies.paths.links) {
+    rmSync(link);
+  }
   const report = await new Doctor(w.dependencies).run();
   assert.deepEqual(report, { findings: [], fixes: [], remoteCount: undefined });
+});
+
+void test('PATH 链接逐个查：缺的给 install7，指别处或普通文件的不给自动修复', async () => {
+  const w = world();
+  const [helper, gitgator, ghRead] = w.dependencies.paths.links;
+  const entry = w.dependencies.paths.entry;
+  rmSync(gitgator ?? '');
+  rmSync(ghRead ?? '');
+  writeFileSync(ghRead ?? '', 'not ours\n');
+  rmSync(helper ?? '');
+  symlinkSync('/opt/other/git-remote-gitgator', helper ?? '');
+  const report = await new Doctor(w.dependencies).run();
+  assert.deepEqual(
+    report.findings.filter((finding) => finding.id === 'helperLink').map((f) => f.detail),
+    [
+      { link: helper, entry: `${entry}/git-remote-gitgator`, state: 'foreign' },
+      { link: gitgator, entry: `${entry}/gitgator`, state: 'missing' },
+      { link: ghRead, entry: `${entry}/gh-read`, state: 'foreign' },
+    ],
+  );
+  assert.deepEqual(report.fixes, ['install7']);
 });
 
 void test('7 天内有经网关的分流、网关日志为空：失败；网关日志有记录就不报', async () => {
@@ -221,4 +259,18 @@ void test('旧版 add 留下的快照、网关自检失败、deny 探测失败�
     report.findings.map((finding) => finding.id),
     ['gatewayCheck', 'legacySnapshots', 'probeDeny'],
   );
+});
+
+void test('旧版安装（固定入口是真目录）：报 legacyInstall 让你 update，不再报 PATH 链接缺失', async () => {
+  const w = world();
+  const entry = w.dependencies.paths.entry;
+  const release = realpathSync(entry);
+  rmSync(entry);
+  renameSync(release, entry);
+  for (const link of w.dependencies.paths.links) {
+    rmSync(link);
+  }
+  const report = await new Doctor(w.dependencies).run();
+  assert.deepEqual(report.findings, [{ id: 'legacyInstall', severity: 'fail', detail: { entry } }]);
+  assert.deepEqual(report.fixes, []);
 });

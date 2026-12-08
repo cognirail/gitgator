@@ -1,6 +1,6 @@
-// activate <哈希> <暂存目录>（root）：由你在自己的终端以 sudo -k /usr/bin/env -i <node> <本文件> 启动。
-// 信任根与旧版相同：输入 sudo 密码的你，确认的是 update 打印的哈希；root 只认它拷进 root 区后重算出的同一个值。
-// 候选版本的执行链用候选版本自己的 runtime/node 核（verify-release.ts），通过才换入口。
+// activate <哈希> <暂存目录> <提交> [--rules-only]（root）：由 CLI 经 RootRunner 以 sudo -k /usr/bin/env -i <可信 node> <本文件> 启动。
+// 信任根与旧版相同：输入 sudo 密码的你，确认的是 update 展示的差异与哈希；root 只认它拷进 root 区后重算出的同一个值。
+// 候选版本的执行链用候选版本自己的 runtime/node 核（verify-release.ts），通过才换入口。stdout 写一行 JSON（admin 协议）。
 import path from 'node:path';
 
 import { NodeFileSystem } from '../../adapter/node-file-system.ts';
@@ -11,24 +11,29 @@ import { PRODUCTION_GATEWAY_CONFIG, PRODUCTION_LAYOUT } from '../../domain/insta
 import { isNodeArchitecture, isPinnedArchive, nodeArchive } from '../../domain/node-runtime.ts';
 import { RUNTIME_NODE } from '../../domain/release.ts';
 
+import { fromOutcome, needsRoot, runAdmin, usage, type AdminResult } from './admin-main.ts';
+
 const VERIFY_TIMEOUT_MS = 120_000;
 const VERIFY_ENTRY = 'src/entry/gateway/verify-release.ts';
 
-async function main(args: readonly string[]): Promise<number> {
+const RULES_ONLY = '--rules-only';
+
+async function main(args: readonly string[]): Promise<AdminResult> {
   const architecture = process.arch;
-  const [hash, staging] = args;
+  const [hash, staging, commit, flag] = args;
   if (
     hash === undefined ||
     staging === undefined ||
-    args.length !== 2 ||
+    commit === undefined ||
+    (flag !== undefined && flag !== RULES_ONLY) ||
+    args.length > 4 ||
     !isNodeArchitecture(architecture)
   ) {
-    process.stderr.write('usage: activate <hash> <staging>\n');
-    return 1;
+    return usage(`activate <hash> <staging> <commit> [${RULES_ONLY}]`);
   }
-  if (process.getuid?.() !== 0) {
-    process.stderr.write('[gitgator] activate must run as root (sudo)\n');
-    return 1;
+  const notRoot = needsRoot();
+  if (notRoot !== undefined) {
+    return notRoot;
   }
   const runner = new NodeProcessRunner();
   const outcome = await new ReleaseActivate({
@@ -51,18 +56,8 @@ async function main(args: readonly string[]): Promise<number> {
       const lines = result.stdout.split('\n').filter((line) => line !== '');
       return lines.length > 0 ? lines : [`verify exited ${String(result.exitCode)}`];
     },
-  }).run(hash, staging);
-  if (outcome.kind === 'refused') {
-    process.stderr.write(`[gitgator] activate refused: ${JSON.stringify(outcome.issue)}\n`);
-    return 1;
-  }
-  process.stdout.write(`${outcome.release}\n`);
-  return 0;
+  }).run({ hash, staging, commit, isRulesOnly: flag === RULES_ONLY });
+  return fromOutcome(outcome);
 }
 
-try {
-  process.exitCode = await main(process.argv.slice(2));
-} catch (error) {
-  process.stderr.write(`[gitgator] ${error instanceof Error ? error.message : String(error)}\n`);
-  process.exitCode = 1;
-}
+await runAdmin(main);

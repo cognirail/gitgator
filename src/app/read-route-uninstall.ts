@@ -63,6 +63,8 @@ export function readRouteUninstallItems(
   const snapshotFiles = [ROUTE_ORIGINAL_SUFFIX, ROUTE_WROTE_SUFFIX].map(
     (suffix) => `${gitconfig}${suffix}`,
   );
+  /** 清单里这一行的对象：两个快照文件，不是 gitconfig 本身 */
+  const snapshotTarget = snapshotFiles.join(' ');
   /** 我们写的值：没有快照时按它删 */
   const owned: Readonly<Record<ReadRouteKey, readonly string[]>> = {
     [READ_INSTEAD_OF]: [SCP_GITHUB],
@@ -168,11 +170,11 @@ export function readRouteUninstallItems(
       id: 'readRouteSnapshots',
       decide: async () => {
         if ((await snapshots()) === undefined) {
-          return decision('skip', gitconfig, 'noSnapshots');
+          return decision('skip', snapshotTarget, 'noSnapshots');
         }
         return isKept
-          ? decision('keep', gitconfig, 'readRouteKept')
-          : decision('delete', gitconfig, 'readRouteSnapshots');
+          ? decision('keep', snapshotTarget, 'readRouteKept')
+          : decision('delete', snapshotTarget, 'readRouteSnapshots');
       },
       apply: async () => {
         // 这一组在 dry-run 里也执行（副本上的比对要用）；快照是真文件，只在真跑时删

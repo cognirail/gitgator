@@ -1,5 +1,5 @@
 // uninstall <你的账号短名> [--dry-run] [--purge]：真跑要 root（由你在自己的终端以 sudo -k /usr/bin/env -i <node> <本文件> … 启动），
-// --dry-run 可以你自己跑（不经 sudo，以你的账号直接执行）。stdout 写逐项报告（JSON；批 4 渲染成文案），有失败退出 1。
+// --dry-run 可以你自己跑（不经 sudo，以你的账号直接执行）。stdout 写一行 JSON（admin 协议：kind report，逐项 rows），有失败退出 1。
 // 写令牌撤销的确认页（旧版 open 设置页并等回车）由批 4 的 CLI 在调用本入口前做；这里只核对令牌已撤销。
 import { userInfo } from 'node:os';
 import path from 'node:path';
@@ -19,7 +19,8 @@ import { PRODUCTION_GATEWAY_CONFIG, PRODUCTION_LAYOUT } from '../../domain/insta
 import { hasFailure } from '../../domain/uninstall-plan.ts';
 import type { ReleaseStore } from '../../port/release-store.ts';
 
-const HELPER_LINK = '/usr/local/bin/git-remote-gitgator';
+import { noSuchAccount, refused, runAdmin, usage, type AdminResult } from './admin-main.ts';
+
 const SUDOERS_FILE = '/etc/sudoers.d/gitgator';
 const LOG_DIRECTORY = '/var/log/gitgator';
 const GIT = '/usr/bin/git';
@@ -69,31 +70,25 @@ async function checkWriteTokens(store: ReleaseStore, home: string): Promise<Writ
   return 'revoked';
 }
 
-async function main(args: readonly string[]): Promise<number> {
+async function main(args: readonly string[]): Promise<AdminResult> {
   const [invoker, ...flags] = args;
   const isDryRun = flags.includes('--dry-run');
   const isPurge = flags.includes('--purge');
   if (invoker === undefined || flags.some((flag) => flag !== '--dry-run' && flag !== '--purge')) {
-    process.stderr.write('usage: uninstall <your short user name> [--dry-run] [--purge]\n');
-    return 1;
+    return usage('uninstall <your short user name> [--dry-run] [--purge]');
   }
   const isRoot = process.getuid?.() === 0;
   if (!isRoot && !isDryRun) {
-    process.stderr.write(
-      '[gitgator] uninstall must run as root (sudo); --dry-run can run as you\n',
-    );
-    return 1;
+    return refused({ code: 'notRoot' });
   }
   if (!isRoot && invoker !== userInfo().username) {
-    process.stderr.write('[gitgator] uninstall --dry-run as yourself takes your own short name\n');
-    return 1;
+    return refused({ code: 'notOwnName', invoker });
   }
   const runner = new NodeProcessRunner();
   const accounts = new DsclAccountDirectory(runner);
   const home = await invokerHome(accounts, invoker);
   if (home === undefined) {
-    process.stderr.write(`[gitgator] no such local account: ${JSON.stringify(invoker)}\n`);
-    return 1;
+    return noSuchAccount(invoker);
   }
   const asUser = isRoot
     ? asUserPrefix(invoker, home, PRODUCTION_LAYOUT.entry)
@@ -105,7 +100,6 @@ async function main(args: readonly string[]): Promise<number> {
   const rows = await new Uninstall({
     paths: {
       layout: PRODUCTION_LAYOUT,
-      helperLink: HELPER_LINK,
       sudoersFile: SUDOERS_FILE,
       logDirectory: LOG_DIRECTORY,
       gatewayHome,
@@ -139,13 +133,7 @@ async function main(args: readonly string[]): Promise<number> {
     removal: new DsclAccountRemoval(runner),
     checkWriteTokens: (): Promise<WriteTokenState> => checkWriteTokens(store, gatewayHome),
   }).run();
-  process.stdout.write(`${JSON.stringify({ isDryRun, rows })}\n`);
-  return hasFailure(rows) ? 1 : 0;
+  return { exitCode: hasFailure(rows) ? 1 : 0, line: { kind: 'report', isDryRun, rows } };
 }
 
-try {
-  process.exitCode = await main(process.argv.slice(2));
-} catch (error) {
-  process.stderr.write(`[gitgator] ${error instanceof Error ? error.message : String(error)}\n`);
-  process.exitCode = 1;
-}
+await runAdmin(main);

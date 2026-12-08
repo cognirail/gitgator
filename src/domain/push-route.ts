@@ -15,11 +15,6 @@ export function isPushRouteOn(values: ReadonlyMap<string, readonly string[] | un
   });
 }
 
-/** /usr/local/bin 里的 helper 链接是本工具的：readlink 恰为 <入口>/git-remote-gitgator */
-export function isOwnHelperLink(target: string | undefined, entry: string): boolean {
-  return target === `${entry}/git-remote-gitgator`;
-}
-
 /** 键名与值都可能含 . * 等：当 git config 的值正则用时逐字转义 */
 export function escapeRegex(text: string): string {
   return text.replaceAll(/[\\^$.*+?()[\]{}|/]/g, String.raw`\$&`);

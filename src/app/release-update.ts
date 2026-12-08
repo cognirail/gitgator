@@ -2,6 +2,7 @@
 // 与钉值校验过的 node 下载包，算清单哈希给你确认。只导出已提交的内容，不读工作区。
 import path from 'node:path';
 
+import type { UpdateIssue } from '../domain/admin-issue.ts';
 import type { NodeArchive } from '../domain/node-runtime.ts';
 import {
   ARCHIVED_DIRECTORIES,
@@ -11,9 +12,7 @@ import {
   PACKAGE_JSON,
   PACKAGE_JSON_FILE,
   renderPolicyFiles,
-  type PolicyInputIssue,
 } from '../domain/release.ts';
-import type { ConfigIssue } from '../domain/config.ts';
 import { FileNotFoundError, type FileSystem } from '../port/file-system.ts';
 import type { ProcessRunner } from '../port/process-runner.ts';
 import type { ReleaseStore } from '../port/release-store.ts';
@@ -27,15 +26,6 @@ const COMMIT_PEEL = '^{commit}';
 const TAR = '/usr/bin/tar';
 const PRIVATE_FILE = 0o600;
 const PRIVATE_DIRECTORY = 0o700;
-
-export type UpdateIssue =
-  | PolicyInputIssue
-  | { readonly code: 'badRevision'; readonly revision: string }
-  | { readonly code: 'archiveFailed'; readonly detail: string }
-  | { readonly code: 'configMissing'; readonly path: string }
-  | { readonly code: 'configInvalid'; readonly issues: readonly ConfigIssue[] }
-  | { readonly code: 'policyFileMissing'; readonly path: string }
-  | { readonly code: 'nodeChecksum'; readonly url: string };
 
 export type UpdateOutcome =
   | {

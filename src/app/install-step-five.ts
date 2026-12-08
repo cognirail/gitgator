@@ -3,6 +3,7 @@
 // 令牌只在内存与 0600 文件里：不进 argv、日志、异常与拒因。你的配置只经 asUser 读写，root 不打开你的文件。
 import path from 'node:path';
 
+import type { StepFiveIssue } from '../domain/admin-issue.ts';
 import type { UserConfig } from '../domain/config.ts';
 import { isSameOwner, type GithubRepository } from '../domain/github.ts';
 import { GIT_CREDENTIALS, GIT_CREDENTIALS_NEXT, AUTH_HEADER_NEXT } from '../domain/write-token.ts';
@@ -12,14 +13,9 @@ import type { PathInspector } from '../port/path-inspector.ts';
 import type { ProcessRunner } from '../port/process-runner.ts';
 import type { ReleaseStore } from '../port/release-store.ts';
 
-import {
-  readRegisteredToken,
-  verifyToken,
-  writeNextCredentials,
-  type TokenIssue,
-} from './canary-credentials.ts';
-import { ensureCanaries, type CanaryIssue } from './canary-ensure.ts';
-import { CanaryClient, type GateIssue } from './canary-push.ts';
+import { readRegisteredToken, verifyToken, writeNextCredentials } from './canary-credentials.ts';
+import { ensureCanaries } from './canary-ensure.ts';
+import { CanaryClient } from './canary-push.ts';
 import { writeCanaryState } from './canary-state.ts';
 import { readUserConfig, UserShell, withCanaries } from './canary-user.ts';
 import { AUTH_HEADER_FILE } from './gateway-check.ts';
@@ -38,19 +34,6 @@ export interface StepFivePaths {
   /** 你那边跑的 git */
   readonly userGit: string;
 }
-
-export type StepFiveIssue =
-  | TokenIssue
-  | CanaryIssue
-  | GateIssue
-  | { readonly code: 'stageFourMissing' }
-  | { readonly code: 'configUnreadable'; readonly file: string }
-  | { readonly code: 'configInvalid'; readonly file: string }
-  | { readonly code: 'homeUnexpected'; readonly home: string }
-  | { readonly code: 'tokenRequired' }
-  | { readonly code: 'headerUnreadable' }
-  | { readonly code: 'configWriteFailed'; readonly file: string }
-  | { readonly code: 'canaryPushFailed'; readonly canary: string; readonly output: string };
 
 export type StepFiveOutcome =
   | {

@@ -87,7 +87,9 @@ function world(): World {
   const upstream = seedUpstream(root, env);
   const paths: StepSevenPaths = {
     entry: path.join(root, 'libexec', 'gitgator'),
-    helperLink: path.join(root, 'bin', 'git-remote-gitgator'),
+    links: ['git-remote-gitgator', 'gitgator', 'gh-read'].map((name) =>
+      path.join(root, 'bin', name),
+    ),
     state: path.join(root, 'state'),
     userHome: home,
     gitconfig: path.join(home, '.gitconfig'),
@@ -155,7 +157,9 @@ void test('正常路径：建链接、留 .absent、四条改写、闸门过、�
   });
   // 探针以配置身份提交（钩子校验）、只推一次性分支并删掉：上游引用与推送前完全相同
   assert.equal(upstreamReferences(upstream), referencesBefore);
-  assert.equal(readlinkSync(paths.helperLink), `${paths.entry}/git-remote-gitgator`);
+  for (const link of paths.links) {
+    assert.equal(readlinkSync(link), `${paths.entry}/${path.basename(link)}`);
+  }
   assert.ok(existsSync(`${paths.gitconfig}.gitgator-backup.absent`));
   for (const prefix of ['git@', 'http://', 'https://', 'ssh://']) {
     assert.ok(gitconfigOf(paths).includes(`[url "gitgator::${prefix}"]`));
@@ -230,17 +234,34 @@ void test('前置缺失按顺序拒绝：第 6 步标记、deny 探测标记、l
   });
 });
 
-void test('helper 位置被别的东西占着（含悬空链接）：拒绝，不覆盖、不碰 gitconfig', async () => {
+void test('链接位置被别的东西占着（含悬空链接）：拒绝，不覆盖、不碰 gitconfig', async () => {
   const { paths, step } = world();
-  mkdirSync(path.dirname(paths.helperLink));
-  symlinkSync('/nonexistent/git-remote-gitgator', paths.helperLink);
+  const [helper] = paths.links;
+  assert.ok(helper !== undefined);
+  mkdirSync(path.dirname(helper));
+  symlinkSync('/nonexistent/git-remote-gitgator', helper);
   const outcome = await step().run();
   assert.deepEqual(outcome, {
     kind: 'refused',
-    issue: { code: 'foreignHelperLink', path: paths.helperLink },
+    issue: { code: 'foreignHelperLink', path: helper },
   });
-  assert.equal(readlinkSync(paths.helperLink), '/nonexistent/git-remote-gitgator');
+  assert.equal(readlinkSync(helper), '/nonexistent/git-remote-gitgator');
   assert.equal(existsSync(paths.gitconfig), false);
+});
+
+void test('后面的链接位置是普通文件：拒绝，前面的链接也一个不建', async () => {
+  const { paths, step } = world();
+  const [helper, gitgator, ghRead] = paths.links;
+  assert.ok(helper !== undefined && gitgator !== undefined && ghRead !== undefined);
+  mkdirSync(path.dirname(ghRead));
+  writeFileSync(ghRead, 'not ours\n');
+  assert.deepEqual(await step().run(), {
+    kind: 'refused',
+    issue: { code: 'foreignHelperLink', path: ghRead },
+  });
+  assert.equal(existsSync(helper), false);
+  assert.equal(existsSync(gitgator), false);
+  assert.equal(readFileSync(ghRead, 'utf8'), 'not ours\n');
 });
 
 void test('闸门：含密钥的推送没被拦就拒绝，不写完成标记', async () => {

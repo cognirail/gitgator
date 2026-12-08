@@ -3,6 +3,7 @@
 // 闸门用例：推形似 AWS key 的文件必须被网关扫描拦下；推 workflow 文件必须成功（证明写令牌带 workflow scope）。
 import { randomBytes } from 'node:crypto';
 
+import type { GateIssue } from '../domain/admin-issue.ts';
 import type { GithubRepository } from '../domain/github.ts';
 import type { Identity } from '../domain/identity.ts';
 
@@ -20,11 +21,6 @@ export interface ProbeResult {
   /** 推上去后删分支失败：只提示，不算失败（同旧版） */
   readonly isBranchLeft: boolean;
 }
-
-export type GateIssue =
-  | { readonly code: 'gateSecretPassed'; readonly canary: string }
-  | { readonly code: 'gateSecretNotScanned'; readonly canary: string; readonly output: string }
-  | { readonly code: 'gateWorkflowFailed'; readonly canary: string; readonly output: string };
 
 function isScanHit(output: string): boolean {
   return output

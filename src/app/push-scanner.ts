@@ -8,6 +8,11 @@ import { scanText, type Hit } from '../domain/scan/scan-text.ts';
 import { isZeroOid, type RefUpdate } from '../domain/receive.ts';
 import type { ObjectPath, ObjectSource } from '../port/object-source.ts';
 
+/** 路径带空白时加引号（JSON 转义），命中位置才看得出路径在哪结束 */
+function quotePath(filePath: string): string {
+  return /\s/.test(filePath) ? JSON.stringify(filePath) : filePath;
+}
+
 export interface ScanPolicy {
   readonly rules: readonly Rule[];
   /** 已按本仓筛过的 allow 条目 */
@@ -67,7 +72,7 @@ export class PushScanner {
   ): Promise<void> {
     const shortOid = object.oid.slice(0, SHORT_OID);
     const location =
-      target.path === '' ? `${object.type} ${shortOid}` : `${target.path} (${shortOid})`;
+      target.path === '' ? `${object.type} ${shortOid}` : `${quotePath(target.path)} (${shortOid})`;
     const isFileContent = object.type === 'blob' && target.path !== '';
     const allowedRules = isFileContent
       ? allowedRulesFor(context.policy.allowEntries, utf8ToByteText(target.path))

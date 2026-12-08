@@ -58,10 +58,10 @@ export const EN: Catalog = {
         return `unrecognized GitHub repo: ${reason.url}`;
       }
       case 'siblingRemoteRefused': {
-        return `this repo also has a remote for ${reason.host}; pushing to GitHub is refused per refuse_remote_hosts`;
+        return `this repo also has a remote for ${reason.host} (${reason.remote}); pushing to GitHub is refused per refuse_remote_hosts. To push anyway, remove that remote or drop ${reason.host} from refuse_remote_hosts in ${CONFIG_FILE}`;
       }
       case 'ownerNotAllowed': {
-        return `${reason.owner} is not in owners: gitGator writes via the gateway only to GitHub repos in owners`;
+        return `${reason.owner} is not in owners: gitGator writes via the gateway only to GitHub repos in owners; to write its repos, add it to owners in ${CONFIG_FILE}`;
       }
       case 'sshCommandUnsafe': {
         return `SSH command from ${reason.source} has quotes or shell metacharacters; cannot check the real destination of ${reason.host}, not let through`;

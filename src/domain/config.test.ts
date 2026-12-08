@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { parseConfig, type ConfigIssue } from './config.ts';
+import { parseConfig, withSourceLine, type ConfigIssue } from './config.ts';
 
 const REQUIRED = [
   'owners = HaloXie Cognirail',
@@ -80,4 +80,13 @@ void test('parseConfig validates scan_root shape', () => {
   for (const value of ['relative', '~other/x']) {
     assert.equal(parseLines(`scan_root = ${value}`).ok, false, value);
   }
+});
+
+void test('withSourceLine：没有就补在末尾，不同就替换那一行，同值不写', () => {
+  assert.equal(withSourceLine('login = a', '/src/g'), 'login = a\nsource = /src/g\n');
+  assert.equal(
+    withSourceLine('source = /old\nlogin = a\n', '/src/g'),
+    'source = /src/g\nlogin = a\n',
+  );
+  assert.equal(withSourceLine('login = a\nsource = /src/g\n', '/src/g'), undefined);
 });

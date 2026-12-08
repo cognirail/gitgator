@@ -1,14 +1,15 @@
-// 装机第 7 步（root，第 6 步之后）：/usr/local/bin 的 helper 链接 → 首次改写前备份你的 ~/.gitconfig
+// 装机第 7 步（root，第 6 步之后）：/usr/local/bin 的链接（git-remote-gitgator、gitgator、gh-read） → 首次改写前备份你的 ~/.gitconfig
 // → 四条全局 pushInsteadOf 并读回 → 新克隆闸门（全新克隆、不加任何参数直接推送，正常推送要过、含密钥的要被拦）→ 完成标记。
 // 改你的 gitconfig 与跑 git 都经 asUser 前缀以你的账号执行；链接与标记以 root 写。
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 
+import type { NewCloneGateStep, StepSevenIssue } from '../domain/admin-issue.ts';
 import type { Identity } from '../domain/identity.ts';
+import { isOwnLink, linkTarget } from '../domain/install-layout.ts';
 import {
   GITCONFIG_ABSENT_SUFFIX,
   GITCONFIG_BACKUP_SUFFIX,
-  isOwnHelperLink,
   isPushRouteOn,
   PROBE_MARKERS,
   PUSH_PREFIXES,
@@ -24,7 +25,6 @@ const SHARED_DIRECTORY = 0o755;
 const MARKER_MODE = 0o644;
 const STAGE_MARKER = 'stage7';
 const PREVIOUS_MARKER = 'stage6';
-const HELPER = 'git-remote-gitgator';
 /** 闸门要被拦下的样例：运行时拼出，源码里不出现形似密钥的字面量 */
 const SAMPLE_SECRET = `AKIA${'Q'.repeat(16)}`;
 const SCAN_MARK = '[push-scan] ';
@@ -33,10 +33,10 @@ const MS_PER_SECOND = 1000;
 const RANDOM_BYTES = 3;
 
 export interface StepSevenPaths {
-  /** 固定入口：helper 链接指向 <入口>/git-remote-gitgator */
+  /** 固定入口：每个链接指向 <入口>/<同名启动器> */
   readonly entry: string;
-  /** /usr/local/bin/git-remote-gitgator */
-  readonly helperLink: string;
+  /** PATH 上的链接（生产 PRODUCTION_LAYOUT.links） */
+  readonly links: readonly string[];
   /** /var/db/gitgator */
   readonly state: string;
   /** 你的家目录：probe 标记在这里 */
@@ -49,18 +49,6 @@ export interface StepSevenPaths {
   readonly upstreamBase: string;
   readonly git: string;
 }
-
-export type StepSevenIssue =
-  | { readonly code: 'stageSixMissing' }
-  | { readonly code: 'probeDenyMissing' }
-  | { readonly code: 'configUnreadable' }
-  | { readonly code: 'loginCanaryMissing' }
-  | { readonly code: 'foreignHelperLink'; readonly path: string }
-  | { readonly code: 'backupFailed'; readonly detail: string }
-  | { readonly code: 'routeNotOn' }
-  | { readonly code: 'gateFailed'; readonly step: NewCloneGateStep; readonly detail: string };
-
-export type NewCloneGateStep = 'clone' | 'push' | 'secretAccepted' | 'scanMarkMissing';
 
 export type StepSevenOutcome =
   | {
@@ -92,13 +80,9 @@ class Refusal extends Error {
   }
 }
 
-/** 旧版 helper_ours：是链接、readlink 恰为 <入口>/git-remote-gitgator */
-export async function isHelperLinkOwn(
-  links: LinkReader,
-  link: string,
-  entry: string,
-): Promise<boolean> {
-  return isOwnHelperLink(await links.readLink(link), entry);
+/** 旧版 helper_ours：是链接、readlink 恰为 <入口>/<同名启动器> */
+export async function isLinkOwn(links: LinkReader, link: string, entry: string): Promise<boolean> {
+  return isOwnLink(await links.readLink(link), entry, link);
 }
 
 /** 旧版 route_ok：四个键各恰好一个值、等于前缀本身 */
@@ -137,19 +121,28 @@ export class InstallStepSeven {
     return { slug: canary.slug, identity };
   }
 
-  /** 已是本工具的链接不动；该位置有别的东西（含悬空链接）拒绝；否则新建 */
-  private async linkHelper(): Promise<boolean> {
+  /**
+   * 已是本工具的链接不动；该位置有别的东西（指向别处、普通文件、悬空链接）拒绝；否则新建。
+   * 先全部判完再建：任何一个要拒时一个都不建。返回是否新建了至少一个。
+   */
+  private async linkCommands(): Promise<boolean> {
     const { inspector, links, store, paths } = this.dependencies;
-    if (await isHelperLinkOwn(links, paths.helperLink, paths.entry)) {
-      return false;
+    const missing: string[] = [];
+    for (const link of paths.links) {
+      if (await isLinkOwn(links, link, paths.entry)) {
+        continue;
+      }
+      if ((await inspector.status(link)) !== undefined) {
+        throw new Refusal({ code: 'foreignHelperLink', path: link });
+      }
+      missing.push(link);
     }
-    if ((await inspector.status(paths.helperLink)) !== undefined) {
-      throw new Refusal({ code: 'foreignHelperLink', path: paths.helperLink });
+    for (const link of missing) {
+      await store.makeDirectory(path.dirname(link), SHARED_DIRECTORY);
+      await store.makeSymlink(linkTarget(paths.entry, link), link);
+      await store.setRootOwner(link);
     }
-    await store.makeDirectory(path.dirname(paths.helperLink), SHARED_DIRECTORY);
-    await store.makeSymlink(path.join(paths.entry, HELPER), paths.helperLink);
-    await store.setRootOwner(paths.helperLink);
-    return true;
+    return missing.length > 0;
   }
 
   /** 只备份一次、从不覆盖：有 gitconfig 就 cp -p，没有就留 .absent 标记 */
@@ -300,7 +293,7 @@ export class InstallStepSeven {
         throw new Refusal({ code: 'probeDenyMissing' });
       }
       const { slug, identity } = await this.loginCanary();
-      const isLinkCreated = await this.linkHelper();
+      const isLinkCreated = await this.linkCommands();
       const isBackupTaken = await this.backupGitconfig();
       await this.routeOn();
       const leftBranches = await this.runGate(slug, identity);

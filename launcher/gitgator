@@ -1,0 +1,4 @@
+#!/usr/local/libexec/gitgator/runtime/node --disable-sigusr1
+// 交互 CLI 的启动器：以你的账号运行，安装后位于 <lib>/gitgator。不 env -i：要继承 TTY、LANG、EDITOR。
+// root 步骤由 CLI 经 RootRunner 拉起（那一侧 env -i）；这里只加载同目录 src 下的入口。
+import('./src/entry/cli/main.ts');

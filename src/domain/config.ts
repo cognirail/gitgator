@@ -23,6 +23,8 @@ export interface UserConfig {
   readonly passHosts: readonly string[] | undefined;
   /** 每个 owner 至多一个私有 canary 仓 */
   readonly canaries: readonly GithubRepository[];
+  /** 源码 checkout 的真实绝对路径（install 在源码里跑时写下）；PATH 上的已装版本靠它找 examples 与导出源 */
+  readonly source?: string;
 }
 
 /** 配置文件里每个键解析后的值；键名即文件里的写法 */
@@ -35,6 +37,7 @@ interface ConfigValues {
   readonly refuse_remote_hosts: readonly string[];
   readonly pass_hosts: readonly string[];
   readonly canary: readonly GithubRepository[];
+  readonly source: string;
 }
 export type ConfigKey = keyof ConfigValues;
 
@@ -60,6 +63,8 @@ export type ConfigParseResult =
 const OWNER_LIST = /^[A-Za-z0-9-]+( +[A-Za-z0-9-]+)*$/;
 const HOST_LIST = /^[A-Za-z0-9][A-Za-z0-9.-]*( +[A-Za-z0-9][A-Za-z0-9.-]*)*$/;
 const SCAN_ROOT = /^(~(\/\P{Cc}*)?|\/\P{Cc}*)$/u;
+/** 只认绝对路径：它由 install 写下，不展开 ~ */
+const SOURCE = /^\/\P{Cc}*$/u;
 
 /** 每个键：原始值（已去首尾空白）→ 解析后的值，不合格返回 undefined */
 const PARSERS: { readonly [K in ConfigKey]: (raw: string) => ConfigValues[K] | undefined } = {
@@ -71,6 +76,7 @@ const PARSERS: { readonly [K in ConfigKey]: (raw: string) => ConfigValues[K] | u
   refuse_remote_hosts: (raw) => (HOST_LIST.test(raw) ? splitWords(raw) : undefined),
   pass_hosts: parsePassHosts,
   canary: parseCanaries,
+  source: (raw) => (SOURCE.test(raw) ? raw : undefined),
 };
 
 const REQUIRED_KEYS = ['owners', 'login', 'identity'] as const satisfies readonly ConfigKey[];
@@ -160,6 +166,7 @@ function buildConfig(draft: Draft): ConfigParseResult {
       refuseRemoteHosts: draft.refuse_remote_hosts ?? [],
       passHosts,
       canaries,
+      ...(draft.source === undefined ? {} : { source: draft.source }),
     },
   };
 }
@@ -211,4 +218,20 @@ function checkCanaries(
 
 function splitWords(value: string): string[] {
   return value.split(' ').filter((word) => word !== '');
+}
+
+const SOURCE_LINE = /^[ \t]*source[ \t]*=.*$/m;
+
+/** 配置文本里的 source 改成（或补上）给定 checkout；已是同值返回 undefined（不用写） */
+export function withSourceLine(text: string, source: string): string | undefined {
+  const line = `source = ${source}`;
+  const current = SOURCE_LINE.exec(text)?.[0];
+  if (current?.trim() === line) {
+    return undefined;
+  }
+  if (current !== undefined) {
+    return text.replace(SOURCE_LINE, () => line);
+  }
+  const head = text === '' || text.endsWith('\n') ? text : `${text}\n`;
+  return `${head}${line}\n`;
 }

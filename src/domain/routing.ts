@@ -18,7 +18,7 @@ export interface RoutingPolicy {
 export type RefuseReason =
   | { readonly code: 'unparseable'; readonly url: string }
   | { readonly code: 'invalidGithubPath'; readonly url: string }
-  | { readonly code: 'siblingRemoteRefused'; readonly host: string }
+  | { readonly code: 'siblingRemoteRefused'; readonly host: string; readonly remote: string }
   | { readonly code: 'ownerNotAllowed'; readonly owner: string }
   | { readonly code: 'sshCommandUnsafe'; readonly source: string; readonly host: string }
   | { readonly code: 'sshCommandNotSsh'; readonly source: string; readonly host: string }
@@ -72,11 +72,13 @@ function classifyGithub(
   if (repository === undefined) {
     return refuse({ code: 'invalidGithubPath', url: redactRemoteUrl(url) });
   }
-  const sibling = policy.refuseRemoteHosts.find((host) =>
-    siblingRemoteUrls.some((siblingUrl) => siblingUrl.toLowerCase().includes(host.toLowerCase())),
-  );
-  if (sibling !== undefined) {
-    return refuse({ code: 'siblingRemoteRefused', host: sibling });
+  for (const host of policy.refuseRemoteHosts) {
+    const siblingUrl = siblingRemoteUrls.find((candidate) =>
+      candidate.toLowerCase().includes(host.toLowerCase()),
+    );
+    if (siblingUrl !== undefined) {
+      return refuse({ code: 'siblingRemoteRefused', host, remote: redactRemoteUrl(siblingUrl) });
+    }
   }
   return policy.owners.some((owner) => isSameOwner(owner, repository.owner))
     ? { kind: 'gateway', repository }

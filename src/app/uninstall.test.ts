@@ -149,8 +149,10 @@ async function world(keychainCodes: readonly number[] = [0, 0, 0, 44]): Promise<
       entry: path.join(root, 'libexec', 'gitgator'),
       releases: path.join(root, 'libexec', 'gitgator-releases'),
       state: path.join(root, 'db', 'gitgator'),
+      links: ['git-remote-gitgator', 'gitgator', 'gh-read'].map((name) =>
+        path.join(root, 'bin', name),
+      ),
     },
-    helperLink: path.join(root, 'bin', 'git-remote-gitgator'),
     sudoersFile: path.join(root, 'sudoers.d', 'gitgator'),
     logDirectory: path.join(root, 'log', 'gitgator'),
     gatewayHome: path.join(root, 'Users', 'gitgator'),
@@ -160,10 +162,14 @@ async function world(keychainCodes: readonly number[] = [0, 0, 0, 44]): Promise<
     userConfigDirectory: path.join(userHome, '.config', 'gitgator'),
   };
   const release = path.join(paths.layout.releases, RELEASE);
-  write(path.join(release, 'git-remote-gitgator'), '');
+  for (const link of paths.layout.links) {
+    write(path.join(release, path.basename(link)), '');
+  }
   symlinkSync(release, paths.layout.entry);
-  mkdirSync(path.dirname(paths.helperLink));
-  symlinkSync(`${paths.layout.entry}/git-remote-gitgator`, paths.helperLink);
+  mkdirSync(path.join(root, 'bin'));
+  for (const link of paths.layout.links) {
+    symlinkSync(`${paths.layout.entry}/${path.basename(link)}`, link);
+  }
   write(paths.sudoersFile, `${SUDOERS_MARK}note\n`);
   write(path.join(paths.layout.state, 'stage7'), 'x\n');
   write(path.join(paths.logDirectory, 'push.jsonl'), '{}\n');
@@ -235,7 +241,7 @@ void test('新布局全部是本工具的：逐项删除，gitconfig 只删改�
   for (const gone of [
     `${w.paths.gitconfig}.gitgator-backup`,
     path.join(w.paths.userHome, '.gitgator-probe-deny'),
-    w.paths.helperLink,
+    ...w.paths.layout.links,
     w.paths.layout.entry,
     w.paths.layout.releases,
     w.paths.layout.state,
@@ -260,7 +266,9 @@ void test('dry-run 与真跑同一判据：除写令牌一项外报告逐行相�
   const dry = await world([0]);
   const planned = await dry.uninstall({ isDryRun: true, isPurge: true }).run();
   assert.equal(readFileSync(dry.paths.gitconfig, 'utf8'), `${USER_SECTION}${ROUTES}`);
-  assert.ok(existsSync(dry.paths.helperLink));
+  for (const link of dry.paths.layout.links) {
+    assert.ok(existsSync(link), link);
+  }
   assert.ok(existsSync(dry.paths.gatewayHome));
   assert.ok(dry.accounts.accounts.has(GATEWAY_ACCOUNT.name));
   assert.deepEqual(dry.keychain.calls, ['find-generic-password']);
@@ -273,8 +281,12 @@ void test('dry-run 与真跑同一判据：除写令牌一项外报告逐行相�
 void test('不是本工具的不碰：sudoers 无标记、helper 指别处、同名账号属性不符、入口链接指别处、版本目录里有别的', async () => {
   const w = await world();
   writeFileSync(w.paths.sudoersFile, 'someone else\n');
-  rmSync(w.paths.helperLink);
-  symlinkSync('/opt/other/git-remote-gitgator', w.paths.helperLink);
+  const [helper, , ghRead] = w.paths.layout.links;
+  assert.ok(helper !== undefined && ghRead !== undefined);
+  rmSync(helper);
+  symlinkSync('/opt/other/git-remote-gitgator', helper);
+  rmSync(ghRead);
+  writeFileSync(ghRead, 'not ours\n');
   rmSync(w.paths.layout.entry);
   symlinkSync('/opt/other', w.paths.layout.entry);
   mkdirSync(path.join(w.paths.layout.releases, 'mine'));
@@ -282,7 +294,10 @@ void test('不是本工具的不碰：sudoers 无标记、helper 指别处、同
   const rows = await w.uninstall().run();
   const result = actions(rows);
   assert.equal(result.sudoers, 'skip:foreign');
-  assert.equal(result.helperLink, 'skip:foreign');
+  assert.equal(result['link:git-remote-gitgator'], 'skip:foreign');
+  assert.equal(result['link:gitgator'], 'delete:own');
+  assert.equal(result['link:gh-read'], 'skip:foreign');
+  assert.equal(readFileSync(ghRead, 'utf8'), 'not ours\n');
   assert.equal(result.entry, 'skip:foreign');
   assert.equal(result[`release:${RELEASE}`], 'delete:own');
   assert.equal(result['release:mine'], 'skip:foreign');

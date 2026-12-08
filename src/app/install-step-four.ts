@@ -11,6 +11,7 @@ import {
   pickUniqueId,
   type AccountRecord,
 } from '../domain/gateway-account.ts';
+import type { StepFourIssue } from '../domain/admin-issue.ts';
 import { isOwnSudoers, isSudoersUsername, renderSudoers } from '../domain/sudoers.ts';
 import type { AccountDirectory } from '../port/account-directory.ts';
 import { FileNotFoundError, type FileSystem } from '../port/file-system.ts';
@@ -41,18 +42,6 @@ export interface StepFourPaths {
   readonly git: string;
   readonly gitPath: string;
 }
-
-export type StepFourIssue =
-  | { readonly code: 'badInvoker'; readonly user: string }
-  | { readonly code: 'entryMissing'; readonly entry: string }
-  | { readonly code: 'foreignAccount' }
-  | { readonly code: 'homeExists'; readonly home: string }
-  | { readonly code: 'noFreeUniqueId' }
-  | { readonly code: 'attributeMismatch'; readonly key: string }
-  | { readonly code: 'homeUnexpected'; readonly home: string }
-  | { readonly code: 'foreignSudoers'; readonly file: string }
-  | { readonly code: 'sudoersInvalid'; readonly detail: string }
-  | { readonly code: 'credentialHelperFailed'; readonly detail: string };
 
 export type StepFourOutcome =
   | { readonly kind: 'done'; readonly isAccountCreated: boolean; readonly uniqueId: number }

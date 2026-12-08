@@ -120,7 +120,7 @@ function renderTarget(issue: TargetIssue): string {
       return `认不出的仓标识：${issue.raw}`;
     }
     case 'ownerNotAllowed': {
-      return `${issue.owner} 不在 owners：gitGator 只经网关写 owners 里的 GitHub 仓`;
+      return `${issue.owner} 不在 owners：网关按已激活的策略判（来自 ~/.config/gitgator/config 的 owners）；加上它后跑 gitgator update 生效`;
     }
   }
 }

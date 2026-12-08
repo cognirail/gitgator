@@ -1,6 +1,7 @@
 // 每个 owner 一个私有 canary 仓：配置里有就核它在且 private 为 true，404 按原名重建（同旧版）；
 // 没有就从 gitgator-canary、-2、-3… 找第一个不存在的名字建私有仓（201），建成立刻交给 save 写回配置（同旧版），
 // 后面某个 owner 失败、修好重跑时不会再建一个 -2。
+import type { CanaryIssue } from '../domain/admin-issue.ts';
 import type { UserConfig } from '../domain/config.ts';
 import { isSameOwner, parseGithubRepository, type GithubRepository } from '../domain/github.ts';
 import { canaryName } from '../domain/write-token.ts';
@@ -11,20 +12,6 @@ const NOT_FOUND = 404;
 const CREATED = 201;
 /** 同名占用一般不会超过个位数；到上限就报错停下，不无限试 */
 const MAX_ATTEMPTS = 20;
-
-export type CanaryIssue =
-  | { readonly code: 'canaryNotPrivate'; readonly canary: string }
-  | {
-      readonly code: 'canaryLookupFailed';
-      readonly canary: string;
-      readonly status: number | 'network';
-    }
-  | {
-      readonly code: 'canaryCreateFailed';
-      readonly canary: string;
-      readonly status: number | 'network';
-    }
-  | { readonly code: 'canaryNamesExhausted'; readonly owner: string };
 
 export type CanaryPlan =
   | {
