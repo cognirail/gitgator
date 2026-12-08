@@ -216,7 +216,7 @@ async function gatewayCheck(context: CliContext): Promise<CheckResult> {
 }
 
 function probe(context: CliContext, writes: UserWrites): DailyPorts['probe'] {
-  return (config, want) => {
+  return (config, want, options) => {
     const push = directPush(context, writes, config);
     // 经网关推：PATH 前置固定入口让 git 找到 git-remote-gitgator；其余环境沿用你的
     const shell = new UserShell(writes.runner, [
@@ -237,7 +237,7 @@ function probe(context: CliContext, writes: UserWrites): DailyPorts['probe'] {
         return { isPushed: result.isPushed, output: result.output };
       },
       now,
-    }).run(want);
+    }).run(want, options);
   };
 }
 
@@ -298,9 +298,9 @@ function doctor(context: CliContext, ports: () => DailyPorts): DailyPorts['docto
       checkLog: new StreamCheckLog(context.write, (record) =>
         formatCheckRecord(selectAdminCatalog(context.language), record),
       ),
-      // 同旧版 "$0" probe deny：同一个 probe 用例
+      // 同旧版 "$0" probe deny：同一个 probe 用例；read gate 上面刚逐个 owner 核过，不再重复
       probeDeny: async (): Promise<CheckResult> => {
-        const report = await ports().probe(config, 'deny');
+        const report = await ports().probe(config, 'deny', { isReadGateDone: true });
         return report.kind === 'passed'
           ? { ok: true }
           : { ok: false, detail: JSON.stringify(report.issue) };

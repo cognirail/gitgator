@@ -4,7 +4,7 @@
 import { FileNotFoundError, type FileSystem } from '../../port/file-system.ts';
 import type { LocalFiles } from '../../port/local-files.ts';
 import type { RunResult } from '../../port/process-runner.ts';
-import type { ProbeOutcomeReport, ProbeWant } from '../../app/probe.ts';
+import type { ProbeOptions, ProbeOutcomeReport, ProbeWant } from '../../app/probe.ts';
 import type { ReadTokenOutcome } from '../../app/read-token.ts';
 import type { UpdateOutcome } from '../../app/release-update.ts';
 import type { SourceCheckout } from '../../app/source-checkout.ts';
@@ -43,7 +43,11 @@ export interface DailyPorts {
   /** 从 repository（已解析的源 checkout）导出 revision 并暂存 */
   readonly stage: (revision: string, repository: string) => Promise<UpdateOutcome>;
   readonly removeStaging: (staging: string) => Promise<void>;
-  readonly probe: (config: UserConfig, want: ProbeWant) => Promise<ProbeOutcomeReport>;
+  readonly probe: (
+    config: UserConfig,
+    want: ProbeWant,
+    options?: ProbeOptions,
+  ) => Promise<ProbeOutcomeReport>;
   readonly readToken: (config: UserConfig, askToken: AskToken) => Promise<ReadTokenOutcome>;
   readonly doctor: (config: UserConfig) => Promise<DoctorReport>;
   /** 以你的账号跑 uninstall --dry-run（同一入口、同一判据） */

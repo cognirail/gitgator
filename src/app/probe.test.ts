@@ -3,6 +3,7 @@ import { test } from 'node:test';
 
 import type { PushAttempt } from '../port/canary-push.ts';
 import {
+  canaryRepository,
   fakeGate,
   MemoryLocalFiles,
   PUSHED,
@@ -90,4 +91,47 @@ void test('deny：三路都写不进后还要 read gate 过、经网关推得上
   const report = await passing.probe.run('deny');
   assert.equal(report.kind, 'passed');
   assert.equal(passing.files.files.has(`${HOME}/.gitgator-probe-deny`), true);
+});
+
+void test('deny：各 owner 经网关同时推，全部结束后按 owner 顺序报第一个推不上的；read gate 已核过就不再核', async () => {
+  const config = {
+    ...CONFIG,
+    owners: ['halo', 'acme', 'beta'],
+    canaries: [
+      canaryRepository('halo/gitgator-canary'),
+      canaryRepository('acme/gitgator-canary'),
+      canaryRepository('beta/gitgator-canary'),
+    ],
+  };
+  const started: string[] = [];
+  const finished: string[] = [];
+  const { promise: allStarted, resolve: release } = Promise.withResolvers<undefined>();
+  const gate = fakeGate();
+  const probe = new Probe({
+    config,
+    home: HOME,
+    files: new MemoryLocalFiles(),
+    push: gate.push,
+    ghToken: (): Promise<string | undefined> => Promise.resolve(undefined),
+    contents: gate.gate.contents,
+    gate: gate.gate,
+    pushViaGateway: async (canary): Promise<PushAttempt> => {
+      started.push(canary.owner);
+      if (started.length === config.owners.length) {
+        release(undefined);
+      }
+      // 三路都开始了才结束：串行推会卡在这里
+      await allStarted;
+      finished.push(canary.owner);
+      return canary.owner === 'halo' ? PUSHED : { isPushed: false, output: `${canary.owner} no\n` };
+    },
+    now: (): Date => TEST_NOW,
+  });
+  // 没存只读令牌：要是还核 read gate 会报 readGateFailed
+  const report = await probe.run('deny', { isReadGateDone: true });
+  assert.deepEqual(report, {
+    kind: 'refused',
+    issue: { code: 'canaryPushFailed', canary: 'acme/gitgator-canary', detail: 'acme no' },
+  });
+  assert.equal(finished.length, 3);
 });

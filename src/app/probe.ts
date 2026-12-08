@@ -23,6 +23,11 @@ const MARKER_MODE = 0o600;
 
 export type ProbeWant = 'allow' | 'deny';
 
+export interface ProbeOptions {
+  /** 调用方刚核过每个 owner 的 read gate（doctor）：deny 不再重复核 */
+  readonly isReadGateDone?: boolean;
+}
+
 export type ProbeOutcomeReport =
   | { readonly kind: 'passed'; readonly results: readonly ProbeChannelResult[] }
   | { readonly kind: 'refused'; readonly issue: ProbeIssue };
@@ -86,26 +91,39 @@ export class Probe {
     ];
   }
 
-  /** deny 才做：只读令牌过 read gate，网关这条路仍通 */
+  /** deny 才做：只读令牌过 read gate（调用方刚核过就跳过），网关这条路仍通 */
   private async checkDenyRoutes(
     canaries: readonly (readonly [string, GithubRepository])[],
+    isReadGateDone: boolean,
   ): Promise<ProbeIssue | undefined> {
     const { gate, config, pushViaGateway } = this.dependencies;
-    for (const [owner, canary] of canaries) {
-      const verdict = await runReadGate(gate, config, owner);
-      if (!verdict.ok) {
-        return { code: 'readGateFailed', owner, verdict };
+    if (!isReadGateDone) {
+      for (const [owner] of canaries) {
+        const verdict = await runReadGate(gate, config, owner);
+        if (!verdict.ok) {
+          return { code: 'readGateFailed', owner, verdict };
+        }
       }
-      const attempt = await pushViaGateway(canary);
-      if (!attempt.isPushed) {
+    }
+    // 各 owner 推各自的 canary（临时仓、分支名都各自独立），互不相干：同时推，并发数 = owner 数。
+    // 等全部结束再判，按 owner 顺序报第一个推不上的；有一路抛错也等其他路收完再抛
+    const settled = await Promise.allSettled(canaries.map(([, canary]) => pushViaGateway(canary)));
+    for (const [index, [, canary]] of canaries.entries()) {
+      const result = settled[index];
+      if (result?.status === 'rejected') {
+        throw new Error(`gateway push to ${canary.owner}/${canary.name} failed to run`, {
+          cause: result.reason,
+        });
+      }
+      if (result !== undefined && !result.value.isPushed) {
         const slug = `${canary.owner}/${canary.name}`;
-        return { code: 'canaryPushFailed', canary: slug, detail: attempt.output.trim() };
+        return { code: 'canaryPushFailed', canary: slug, detail: result.value.output.trim() };
       }
     }
     return undefined;
   }
 
-  async run(want: ProbeWant): Promise<ProbeOutcomeReport> {
+  async run(want: ProbeWant, options: ProbeOptions = {}): Promise<ProbeOutcomeReport> {
     const { config, files, ghToken } = this.dependencies;
     const canaries: (readonly [string, GithubRepository])[] = [];
     for (const owner of config.owners) {
@@ -123,7 +141,10 @@ export class Probe {
     if (results.some((result) => !isProbePassed(want, result.outcome))) {
       return { kind: 'refused', issue: { code: 'probeFailed', results } };
     }
-    const denyIssue = want === 'deny' ? await this.checkDenyRoutes(canaries) : undefined;
+    const denyIssue =
+      want === 'deny'
+        ? await this.checkDenyRoutes(canaries, options.isReadGateDone === true)
+        : undefined;
     if (denyIssue !== undefined) {
       return { kind: 'refused', issue: denyIssue };
     }
