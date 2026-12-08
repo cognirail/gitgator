@@ -56,7 +56,8 @@ function runnerFor(paths: {
   readonly installed: string;
 }): SudoRootRunner {
   return new SudoRootRunner({
-    ...paths,
+    installed: paths.installed,
+    bootstrapEntry: path.join(paths.repository, 'src/entry/admin/activate.ts'),
     currentNode: process.execPath,
     inspector: new NodePathInspector(),
     sudo: undefined,
@@ -153,7 +154,8 @@ async function withFakeSudo(
   await writeFile(sudo, FAKE_SUDO, { mode: 0o755 });
   await writeFile(path.join(directory, 'auth-exit'), String(authExit));
   const runner = new SudoRootRunner({
-    ...paths,
+    installed: paths.installed,
+    bootstrapEntry: path.join(paths.repository, 'src/entry/admin/activate.ts'),
     currentNode: process.execPath,
     inspector: new NodePathInspector(),
     sudo,

@@ -523,13 +523,13 @@ function firstActivatePreview(
     },
     ports: {
       ...ports,
-      stage: (revision): ReturnType<DailyPorts['stage']> => {
-        record('stage', revision);
+      stage: (spec): ReturnType<DailyPorts['stage']> => {
+        record('stage', spec.kind === 'git' ? spec.revision : spec.kind);
         return Promise.resolve({
           kind: 'staged',
           staging,
           hash: 'dry-run',
-          commit: revision,
+          commit: spec.kind === 'git' ? spec.revision : 'dry-run',
           subject: '(dry-run)',
         });
       },
@@ -580,7 +580,7 @@ export async function runInstall(
     const isFirstActivate = isEntryStep && (await requiresFirstActivate(site));
     if (isFirstActivate) {
       const preview = parsed.isDryRun ? firstActivatePreview(context, ports) : { context, ports };
-      const activated = await stageAndActivate(preview.context, preview.ports, 'HEAD', false);
+      const activated = await stageAndActivate(preview.context, preview.ports, { kind: 'update' });
       if (activated !== 0) {
         return activated;
       }

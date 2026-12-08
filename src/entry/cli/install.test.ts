@@ -317,13 +317,14 @@ async function installFour(entry: MemoryPathEntry | undefined): Promise<readonly
       assert.ok(parsed.ok);
       return Promise.resolve(parsed);
     },
-    sourceCheckout: () => Promise.resolve({ ok: true, path: '/src/gitgator', isLauncher: true }),
-    stage: (revision) =>
+    sourceCheckout: () =>
+      Promise.resolve({ ok: true, path: '/src/gitgator', kind: 'git', isLauncher: true }),
+    stage: (spec) =>
       Promise.resolve({
         kind: 'staged',
         staging: '/stage/x',
         hash: 'f'.repeat(16),
-        commit: revision,
+        commit: spec.kind === 'git' ? spec.revision : 'x',
         subject: 'test subject',
       }),
     removeStaging: () => Promise.resolve(),

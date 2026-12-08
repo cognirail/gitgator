@@ -22,7 +22,7 @@ import { ScriptedPrompter, type ScriptedAnswer } from '../../testing/scripted-pr
 
 import { runAllow } from './allow.ts';
 import type { CliContext } from './context.ts';
-import type { DailyPorts } from './daily-ports.ts';
+import type { DailyPorts, StageSpec } from './daily-ports.ts';
 import { productionPorts } from './daily-wiring.ts';
 import { runDoctor } from './doctor.ts';
 import { runKeywords } from './keywords.ts';
@@ -77,7 +77,7 @@ interface World {
   readonly rootRunner: FakeRootRunner;
   readonly output: string[];
   readonly writes: Map<string, string>;
-  readonly staged: string[];
+  readonly staged: StageSpec[];
   readonly removed: string[];
   readonly remembered: string[];
 }
@@ -95,7 +95,7 @@ function world(
   const rootRunner = new FakeRootRunner(options.replies ?? new Map([['activate.ts', ACTIVATED]]));
   const output: string[] = [];
   const writes = new Map<string, string>();
-  const staged: string[] = [];
+  const staged: StageSpec[] = [];
   const removed: string[] = [];
   const remembered: string[] = [];
   const localFiles: LocalFiles = {
@@ -117,13 +117,14 @@ function world(
     fileSystem: new MemoryFileSystem(options.files ?? {}),
     localFiles,
     loadConfig: () => Promise.resolve({ ok: true, config: CONFIG }),
-    sourceCheckout: () => Promise.resolve({ ok: true, path: '/src/gitgator', isLauncher: true }),
+    sourceCheckout: () =>
+      Promise.resolve({ ok: true, path: '/src/gitgator', kind: 'git', isLauncher: true }),
     rememberSource: (checkout) => {
       remembered.push(checkout);
       return Promise.resolve();
     },
-    stage: (revision) => {
-      staged.push(revision);
+    stage: (spec) => {
+      staged.push(spec);
       return Promise.resolve(STAGED);
     },
     removeStaging: (staging) => {
@@ -215,7 +216,7 @@ void test('allow add：写入 → 用已装提交导出 → 展示差异与哈�
     w.writes.get(`${CONFIG_DIRECTORY}/allow`),
     '# 2026-12-07 design\ngithub.com/halo/demo docs/* kw:internal\n',
   );
-  assert.deepEqual(w.staged, [COMMIT]);
+  assert.deepEqual(w.staged, [{ kind: 'installed', commit: COMMIT }]);
   // 激活前只给 commit 与说明首行，不打 diff 与哈希
   const shown = [...w.output, ...w.prompter.transcript].join('\n');
   assert.match(shown, new RegExp(`${COMMIT} feat: demo`));
@@ -291,7 +292,7 @@ void test('pass add 与 keywords add 走同一条 rules-only 流程', async () =
 void test('update：不确认就不调 root，暂存目录照样删；不是源码仓直接拒', async () => {
   const w = world({ answers: [{ kind: 'confirm', value: false }] });
   assert.equal(await runUpdate(w.context, w.ports, ['v1']), 1);
-  assert.deepEqual(w.staged, ['v1']);
+  assert.deepEqual(w.staged, [{ kind: 'git', repository: '/src/gitgator', revision: 'v1' }]);
   assert.equal(w.rootRunner.requests.length, 0);
   assert.deepEqual(w.removed, [STAGED.staging]);
   const outside = world({
@@ -311,14 +312,14 @@ void test('update：不确认就不调 root，暂存目录照样删；不是源�
   assert.deepEqual(outside.staged, []);
   assert.match(
     outside.prompter.transcript.join('\n'),
-    /installed version \(\/usr\/local\/libexec\/gitgator\/current\)[\s\S]*source = <absolute checkout path> to \/home\/\.config\/gitgator\/config/u,
+    /installed version \(\/usr\/local\/libexec\/gitgator\/current\)[\s\S]*source = <absolute path of the checkout or package> to \/home\/\.config\/gitgator\/config/u,
   );
 });
 
 void test('update：确认后 activate 参数为 <hash> <staging> <commit>，不带 --rules-only', async () => {
   const w = world({ answers: [{ kind: 'confirm', value: true }] });
   assert.equal(await runUpdate(w.context, w.ports, []), 0);
-  assert.deepEqual(w.staged, ['HEAD']);
+  assert.deepEqual(w.staged, [{ kind: 'git', repository: '/src/gitgator', revision: 'HEAD' }]);
   assert.deepEqual(w.rootRunner.requests[0]?.args, [STAGED.hash, STAGED.staging, COMMIT]);
   // 从源 checkout 跑成功：记下 source（旧版迁移来的配置没有这一行）
   assert.deepEqual(w.remembered, ['/src/gitgator']);
@@ -328,11 +329,40 @@ void test('update：从配置的 source 解析出 checkout（已装版本上跑�
   const w = world({
     answers: [{ kind: 'confirm', value: true }],
     ports: {
-      sourceCheckout: () => Promise.resolve({ ok: true, path: '/src/gitgator', isLauncher: false }),
+      sourceCheckout: () =>
+        Promise.resolve({ ok: true, path: '/src/gitgator', kind: 'git', isLauncher: false }),
     },
   });
   assert.equal(await runUpdate(w.context, w.ports, []), 0);
   assert.deepEqual(w.remembered, []);
+});
+
+void test('update：npm 包来源按包导出，确认页带版本号；带 rev 直接拒、不导出', async () => {
+  const specs: StageSpec[] = [];
+  const packaged: Partial<DailyPorts> = {
+    sourceCheckout: () =>
+      Promise.resolve({ ok: true, path: '/npm/gitgator', kind: 'package', isLauncher: true }),
+    stage: (spec) => {
+      specs.push(spec);
+      return Promise.resolve({
+        kind: 'staged',
+        staging: '/stage/gitgator-release',
+        hash: 'f'.repeat(16),
+        commit: COMMIT,
+        subject: 'feat: demo',
+        version: '1.2.3',
+      });
+    },
+  };
+  const w = world({ answers: [{ kind: 'confirm', value: true }], ports: packaged });
+  assert.equal(await runUpdate(w.context, w.ports, []), 0);
+  assert.deepEqual(specs, [{ kind: 'package', directory: '/npm/gitgator' }]);
+  assert.ok(w.prompter.transcript.join('\n').includes(`1.2.3 · ${COMMIT} feat: demo`));
+  assert.deepEqual(w.remembered, ['/npm/gitgator']);
+  const pinned = world({ ports: packaged });
+  assert.equal(await runUpdate(pinned.context, pinned.ports, ['v1']), 1);
+  assert.equal(specs.length, 1);
+  assert.match(pinned.prompter.transcript.join('\n'), /takes no revision v1/u);
 });
 
 void test('doctor --fix：按 install7 → install5 → readToken 逐项确认；令牌只走 stdin；修完重跑', async () => {

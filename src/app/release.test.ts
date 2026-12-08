@@ -22,10 +22,15 @@ import { NodeReleaseStore } from '../adapter/node-release-store.ts';
 import type { GatewayConfig } from '../domain/gateway-config.ts';
 import { LEGACY_RELEASE, type InstallLayout } from '../domain/install-layout.ts';
 import type { NodeArchive } from '../domain/node-runtime.ts';
+import type { PackageRegistry } from '../port/package-registry.ts';
 import { LAUNCHERS } from '../domain/release.ts';
 import { GIT, GitFixture } from '../testing/git-fixture.ts';
 
+import { GitReleaseSource } from './git-release-source.ts';
+import { InstalledReleaseSource } from './installed-release-source.ts';
+import { PackageReleaseSource } from './package-release-source.ts';
 import { ReleaseActivate, type ActivateOutcome } from './release-activate.ts';
+import type { ReleaseSource } from './release-source.ts';
 import { ReleaseUpdate, type UpdateOutcome } from './release-update.ts';
 
 const fixtures: GitFixture[] = [];
@@ -96,9 +101,6 @@ function world(): World {
 
 function updater(w: World, downloaded = w.archiveBytes): ReleaseUpdate {
   return new ReleaseUpdate({
-    git: GIT,
-    gitEnv: w.fixture.env,
-    runner: new NodeProcessRunner(),
     fileSystem: new NodeFileSystem(),
     store: new NodeReleaseStore(false),
     nodeArchive: w.archive,
@@ -107,10 +109,27 @@ function updater(w: World, downloaded = w.archiveBytes): ReleaseUpdate {
   });
 }
 
-function update(w: World, revision = 'HEAD', downloaded?: Uint8Array): Promise<UpdateOutcome> {
-  return updater(w, downloaded).run({
-    repository: w.fixture.repository,
+function gitSource(w: World, revision: string): GitReleaseSource {
+  return new GitReleaseSource(
+    {
+      git: GIT,
+      gitEnv: w.fixture.env,
+      runner: new NodeProcessRunner(),
+      store: new NodeReleaseStore(false),
+    },
+    w.fixture.repository,
     revision,
+  );
+}
+
+function update(
+  w: World,
+  revision = 'HEAD',
+  downloaded?: Uint8Array,
+  source: ReleaseSource = gitSource(w, revision),
+): Promise<UpdateOutcome> {
+  return updater(w, downloaded).run({
+    source,
     configDirectory: w.configDirectory,
     stagingParent: path.join(w.root, 'tmp'),
   });
@@ -148,7 +167,7 @@ interface Staged {
   readonly staging: string;
   readonly hash: string;
   readonly commit: string;
-  readonly subject: string;
+  readonly subject?: string | undefined;
 }
 
 async function staged(w: World): Promise<Staged> {
@@ -347,4 +366,133 @@ void test('改规则：只有 policy/ 变了才放行；代码变了列出差异
     paths: ['src/entry/gateway/serve.ts', 'src/extra.ts'],
   });
   assert.equal(realpathSync(w.layout.entry), ruled.release);
+});
+
+void test('改规则沿用已装代码：从已装版本照拷代码，与 git 导出同一提交的哈希相同，rules-only 放行', async () => {
+  const w = world();
+  const first = await staged(w);
+  const installed = await activate(activator(w), first.hash, first.staging, {
+    commit: first.commit,
+  });
+  assert.equal(installed.kind, 'activated');
+  const fromGit = await staged(w);
+  const fromInstalled = await update(
+    w,
+    'HEAD',
+    undefined,
+    new InstalledReleaseSource(
+      { fileSystem: new NodeFileSystem(), store: new NodeReleaseStore(false) },
+      w.layout.entry,
+      first.commit,
+    ),
+  );
+  assert.equal(fromInstalled.kind, 'staged');
+  assert.equal(fromInstalled.hash, fromGit.hash);
+  assert.equal(fromInstalled.subject, undefined);
+  appendFileSync(path.join(w.configDirectory, 'keywords'), 'projecty\n');
+  const ruled = await update(
+    w,
+    'HEAD',
+    undefined,
+    new InstalledReleaseSource(
+      { fileSystem: new NodeFileSystem(), store: new NodeReleaseStore(false) },
+      w.layout.entry,
+      first.commit,
+    ),
+  );
+  assert.equal(ruled.kind, 'staged');
+  const activated = await activate(activator(w), ruled.hash, ruled.staging, {
+    commit: first.commit,
+    isRulesOnly: true,
+  });
+  assert.equal(activated.kind, 'activated');
+});
+
+/** 照 npm pack 的布局（条目都在 package/ 下）打出同一提交的 tarball，配上 release.json */
+function packTarball(w: World, commit: string, version: string): Uint8Array {
+  const build = path.join(w.root, `pack-${version}`);
+  mkdirSync(path.join(build, 'package'), { recursive: true });
+  const archive = execFileSync(
+    GIT,
+    ['-C', w.fixture.repository, 'archive', 'HEAD', 'src', 'launcher'],
+    {
+      env: w.fixture.env,
+    },
+  );
+  execFileSync('/usr/bin/tar', ['-x', '-f', '-', '-C', path.join(build, 'package')], {
+    input: archive,
+  });
+  writeFileSync(
+    path.join(build, 'package', 'release.json'),
+    JSON.stringify({ version, commit, subject: 'init' }),
+  );
+  const tarball = path.join(w.root, `gitgator-${version}.tgz`);
+  execFileSync('/usr/bin/tar', ['-c', '-z', '-f', tarball, '-C', build, 'package']);
+  return readFileSync(tarball);
+}
+
+function sri(content: Uint8Array): string {
+  return `sha512-${createHash('sha512').update(content).digest('base64')}`;
+}
+
+function packageSource(w: World, registry: PackageRegistry, info: string): PackageReleaseSource {
+  const directory = path.join(w.root, 'npm-gitgator');
+  mkdirSync(directory, { recursive: true });
+  writeFileSync(path.join(directory, 'release.json'), info);
+  return new PackageReleaseSource(
+    {
+      fileSystem: new NodeFileSystem(),
+      runner: new NodeProcessRunner(),
+      store: new NodeReleaseStore(false),
+      registry,
+    },
+    directory,
+  );
+}
+
+void test('npm 来源：按 registry 的 sha512 核对后从 tarball 导出，与 git 同一提交哈希相同；不符、未发布、坏 release.json 都拒', async () => {
+  const w = world();
+  const commit = execFileSync(GIT, ['-C', w.fixture.repository, 'rev-parse', 'HEAD'], {
+    env: w.fixture.env,
+    encoding: 'utf8',
+  }).trim();
+  const tarball = packTarball(w, commit, '1.2.3');
+  const info = JSON.stringify({ version: '1.2.3', commit, subject: 'init' });
+  let integrity = sri(tarball);
+  const registry: PackageRegistry = {
+    version: (name, version) =>
+      Promise.resolve(
+        name === 'gitgator' && version === '1.2.3'
+          ? { tarball: 'https://registry.example/gitgator-1.2.3.tgz', integrity }
+          : undefined,
+      ),
+    download: () => Promise.resolve(tarball),
+  };
+  const fromGit = await staged(w);
+  const fromPackage = await update(w, 'HEAD', undefined, packageSource(w, registry, info));
+  assert.equal(fromPackage.kind, 'staged');
+  assert.equal(fromPackage.hash, fromGit.hash);
+  assert.deepEqual(
+    [fromPackage.version, fromPackage.commit, fromPackage.subject],
+    ['1.2.3', commit, 'init'],
+  );
+  assert.equal(existsSync(path.join(fromPackage.staging, 'release.json')), false);
+  integrity = sri(new TextEncoder().encode('other'));
+  const tampered = await update(w, 'HEAD', undefined, packageSource(w, registry, info));
+  assert.deepEqual(tampered.kind === 'refused' && tampered.issue, {
+    code: 'packageIntegrity',
+    version: '1.2.3',
+  });
+  const missing = await update(
+    w,
+    'HEAD',
+    undefined,
+    packageSource(w, registry, JSON.stringify({ version: '9.9.9', commit, subject: 'x' })),
+  );
+  assert.deepEqual(missing.kind === 'refused' && missing.issue, {
+    code: 'packageNotPublished',
+    version: '9.9.9',
+  });
+  const broken = await update(w, 'HEAD', undefined, packageSource(w, registry, '{'));
+  assert.equal(broken.kind === 'refused' && broken.issue.code, 'packageInfoInvalid');
 });

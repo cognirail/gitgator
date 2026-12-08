@@ -35,6 +35,10 @@ export type FailedReadGate = Exclude<ReadGateVerdict, { ok: true }>;
 export type CliMessage =
   | { readonly key: 'unknownCommand'; readonly name: string }
   | { readonly key: 'exporting'; readonly revision: string }
+  | { readonly key: 'exportingPackage' }
+  | { readonly key: 'exportingInstalled' }
+  /** 只改规则时代码沿用已装版本：确认页里替代提交说明 */
+  | { readonly key: 'installedCodeKept' }
   | { readonly key: 'confirmActivate' }
   | { readonly key: 'notActivated' }
   | { readonly key: 'rootTip'; readonly action: string }

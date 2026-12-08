@@ -1,0 +1,78 @@
+# 发布到 npm：只有 package.json 的 version 变了（registry 上还没有这一版）才发。
+# 走 npm trusted publishing（OIDC，无长期令牌；公开仓自动带 provenance）。npmjs.com 上登记的 workflow 文件名必须是 release.yml。
+# package.json 还是 private 或没写 version 时整条跳过：首发前 push 不会误发。
+name: release
+
+on:
+  push:
+    branches: [main]
+    paths: [package.json]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    # 网关只支持 macOS，测试也在 macOS 上跑
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24.22.2'
+          registry-url: 'https://registry.npmjs.org'
+          package-manager-cache: false
+
+      - name: Decide
+        id: decide
+        run: |
+          version=$(node -p "require('./package.json').version ?? ''")
+          private=$(node -p "require('./package.json').private === true")
+          if [ "$private" = true ] || [ -z "$version" ]; then
+            echo "private or no version: skip"
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if published=$(npm view "gitgator@$version" version 2>view.err); then
+            if [ "$published" = "$version" ]; then
+              echo "gitgator@$version already on npm: skip"
+              echo "publish=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          elif ! grep -q E404 view.err; then
+            cat view.err
+            exit 1
+          fi
+          echo "publish gitgator@$version"
+          echo "publish=true" >> "$GITHUB_OUTPUT"
+
+      - name: Check
+        if: steps.decide.outputs.publish == 'true'
+        run: |
+          npm install -g pnpm@11.21.0
+          pnpm install --frozen-lockfile
+          pnpm check
+
+      - name: Publish
+        if: steps.decide.outputs.publish == 'true'
+        run: |
+          npm --version
+          git diff --exit-code
+          node -e "
+            const { execFileSync } = require('node:child_process');
+            const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
+            const info = {
+              version: require('./package.json').version,
+              commit: git('rev-parse', 'HEAD'),
+              subject: git('log', '-1', '--format=%s'),
+            };
+            require('node:fs').writeFileSync('release.json', JSON.stringify(info) + '\n');
+          "
+          npm publish

@@ -6,7 +6,17 @@ import { NodePathInspector } from '../../adapter/node-path-inspector.ts';
 import { resolveSourceCheckout, type SourceCheckout } from '../../app/source-checkout.ts';
 
 /** launcher/gitgator 所在仓（源码 checkout，或已装版本目录） */
-export const LAUNCHER_ROOT = path.resolve(import.meta.dirname, '..', '..', '..');
+const LAUNCHER_ROOT = path.resolve(import.meta.dirname, '..', '..', '..');
+
+/** 本进程自己那份 admin 入口：从源码跑是 src/entry/admin/<name>.ts，从 npm 包跑是 dist/entry/admin/<name>.js */
+export function ownAdminEntry(name: string): string {
+  return path.resolve(
+    import.meta.dirname,
+    '..',
+    'admin',
+    `${name}${path.extname(import.meta.filename)}`,
+  );
+}
 
 export function userConfigFile(home: string): string {
   return path.join(home, '.config', 'gitgator', 'config');

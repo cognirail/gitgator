@@ -30,6 +30,7 @@ void test('launcher 所在仓有 .git（目录或 worktree 的文件）就用它
     assert.deepEqual(await resolve({ [`${LAUNCHER}/.git`]: git }, undefined), {
       ok: true,
       path: LAUNCHER,
+      kind: 'git',
       isLauncher: true,
     });
   }
@@ -39,8 +40,64 @@ void test('已装版本：读配置的 source，须是不经链接的目录且�
   assert.deepEqual(await resolve({ '/src/.git': DIRECTORY }, `${BASE}source = /src\n`), {
     ok: true,
     path: '/src',
+    kind: 'git',
     isLauncher: false,
   });
+});
+
+const PACKAGE_JSON = '{ "name": "gitgator", "version": "1.2.3" }';
+const RELEASE_JSON = '{}';
+
+function resolvePackage(
+  entries: Readonly<Record<string, MemoryPathEntry>>,
+  files: Readonly<Record<string, string>>,
+  config: string | undefined,
+): ReturnType<typeof resolveSourceCheckout> {
+  return resolveSourceCheckout(
+    {
+      inspector: new MemoryPathInspector(entries),
+      fileSystem: new MemoryFileSystem({
+        ...files,
+        ...(config === undefined ? {} : { [CONFIG]: config }),
+      }),
+    },
+    LAUNCHER,
+    CONFIG,
+  );
+}
+
+void test('npm 包目录：package.json 的 name 是 gitgator 且带 release.json；launcher 所在或配置的 source 都认', async () => {
+  const launcherPackage = await resolvePackage(
+    { [`${LAUNCHER}/release.json`]: { kind: 'file' } },
+    { [`${LAUNCHER}/package.json`]: PACKAGE_JSON, [`${LAUNCHER}/release.json`]: RELEASE_JSON },
+    undefined,
+  );
+  assert.deepEqual(launcherPackage, {
+    ok: true,
+    path: LAUNCHER,
+    kind: 'package',
+    isLauncher: true,
+  });
+  const configured = await resolvePackage(
+    { '/npm/gitgator': DIRECTORY, '/npm/gitgator/release.json': { kind: 'file' } },
+    { '/npm/gitgator/package.json': PACKAGE_JSON },
+    `${BASE}source = /npm/gitgator\n`,
+  );
+  assert.deepEqual(configured, {
+    ok: true,
+    path: '/npm/gitgator',
+    kind: 'package',
+    isLauncher: false,
+  });
+  // 名字不对（别的包）或没有 release.json（源码仓里的 package.json）都不算
+  const otherName = await resolvePackage(
+    { [`${LAUNCHER}/release.json`]: { kind: 'file' } },
+    { [`${LAUNCHER}/package.json`]: '{ "name": "other" }' },
+    BASE,
+  );
+  assert.equal(otherName.ok, false);
+  const noRelease = await resolvePackage({}, { [`${LAUNCHER}/package.json`]: PACKAGE_JSON }, BASE);
+  assert.equal(noRelease.ok, false);
 });
 
 void test('没有 source、source 不是 checkout、source 经链接：notSourceCheckout，带出该写哪个文件', async () => {

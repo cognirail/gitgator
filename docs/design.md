@@ -41,13 +41,15 @@
 
 `gitgator update [<rev>]`（`src/app/release-update.ts`）：
 
-1. 解析源码 checkout（§8），`git rev-parse <rev>^{commit}` 定死一个提交；只导出已提交的内容，不读工作区。
-2. `git archive` 导出 `src` 与 `launcher` 到不可预测的暂存目录，启动器挪到根。
-3. 按 `~/.config/gitgator/` 的 `config`、`keywords`、`allow` 生成 `policy/`（缺任何一个就拒）。
-4. 下载 node 包，按钉在源码里的 sha256 校验。
-5. 算清单哈希（`src/app/release-manifest.ts`；目录里出现链接、设备等非常规条目就拒，不算哈希）。
+1. 解析来源目录（§8），由来源（`ReleaseSource`，`src/app/release-source.ts`）把代码导出到不可预测的暂存目录，启动器挪到根：
+   - git 仓（`src/app/git-release-source.ts`）：`git rev-parse <rev>^{commit}` 定死一个提交，`git archive` 导出 `src` 与 `launcher`；只导出已提交的内容，不读工作区。
+   - npm 包（`src/app/package-release-source.ts`）：本地包目录只用来读 `release.json` 的版本号；向 registry 取这一版的 `dist.tarball` 与 `dist.integrity`，重新下载 tarball，sha512 不符就拒（`packageIntegrity`），只解 `package/src`、`package/launcher`、`package/release.json`。确认页的版本、提交与说明取自核对过的 tarball。不读本地包目录里的代码：同账号进程改了全局 `node_modules`，update 也导不进去。npm 来源不收 `<rev>`（`revisionNotSupported`）。
+   - 同一提交两种来源导出的字节相同（包里的 `src` 带测试文件，与 `git archive` 一致），清单哈希相同（`src/app/release.test.ts`）。
+2. 按 `~/.config/gitgator/` 的 `config`、`keywords`、`allow` 生成 `policy/`（缺任何一个就拒）。
+3. 下载 node 包，按钉在源码里的 sha256 校验。
+4. 算清单哈希（`src/app/release-manifest.ts`；目录里出现链接、设备等非常规条目就拒，不算哈希）。
 
-CLI 随后只展示提交与说明首行，问你是否激活：diff 动辄上万行，终端里没人读；你确认的是「装哪个提交」，内容一致由 root 复算哈希保证（`src/entry/cli/daily-ports.ts`、`src/entry/cli/daily-wiring.ts`）。
+CLI 随后只展示版本号（npm 来源）、提交与说明首行，问你是否激活：diff 动辄上万行，终端里没人读；你确认的是「装哪个提交」，内容一致由 root 复算哈希保证（`src/entry/cli/daily-ports.ts`、`src/entry/cli/daily-wiring.ts`）。
 
 ### 3.2 node 钉值
 
@@ -68,7 +70,7 @@ CLI 随后只展示提交与说明首行，问你是否激活：diff 动辄上�
 
 ### 3.4 一步改规则
 
-`gitgator allow add` / `keywords add` / `pass add`（`src/entry/cli/daily-ports.ts`、`src/app/policy-edit.ts`）写你的规则文件后，从 `<state>/release` 读已装提交（读不到就要你先 `gitgator update`），用**这个提交**重新导出，再走 3.1–3.3 并带 `--rules-only`。所以改规则不会顺带升级代码，root 也会核这一点。
+`gitgator allow add` / `keywords add` / `pass add`（`src/entry/cli/daily-ports.ts`、`src/app/policy-edit.ts`）写你的规则文件后，从 `<state>/release` 读已装提交（读不到就要你先 `gitgator update`），从**已装版本目录**照拷代码（去掉 `conf`、`runtime/`、`policy/`；`src/app/installed-release-source.ts`），只换 `policy/`，再走 3.1–3.3 并带 `--rules-only`。不碰源码仓也不碰 npm，所以改规则不会顺带升级代码，也不依赖来源还在；root 照样逐字节核这一点。
 
 ## 4. RootRunner
 
@@ -96,17 +98,19 @@ gitgator 持写凭据时会执行或读入的每个文件（安装目录整树�
 
 ## 7. 首装信任根
 
-首装时还没有 root 所有的版本，RootRunner 只允许用本仓代码与你当前的 node 跑 activate，其他 root 入口拒绝（`src/adapter/sudo-root-runner.ts`）。这一刻信任的是：你 clone 下来的这份代码、mise 给的 node，以及你在 update 里确认的那个提交。activate 装进去的 node 仍按源码钉值校验（§3.2），之后每次 root 动作都只用已装版本自己的 node 与入口文件。
+首装时还没有 root 所有的版本，RootRunner 只允许用本进程自己那份 activate 入口与你当前的 node 跑 activate，其他 root 入口拒绝（`src/adapter/sudo-root-runner.ts`）。那份入口从源码跑是 `src/entry/admin/activate.ts`，从 npm 包跑是编译好的 `dist/entry/admin/activate.js`（Node 不对 `node_modules` 里的 `.ts` 做类型剥离；`src/entry/cli/source-checkout.ts` 的 `ownAdminEntry`）。这一刻信任的是：你 clone 或 `npm i -g` 下来的这份代码、你当前的 node，以及你在 update 里确认的那个提交。activate 装进去的 node 仍按源码钉值校验（§3.2），之后每次 root 动作都只用已装版本自己的 node 与入口文件。
 
 一键 `gitgator install` 或点名第 4 步时，入口不存在或是旧版真目录就先做一次与 `gitgator update` 相同的激活（导出 HEAD），再续后面的步；单点第 5–7 步不做（`src/entry/cli/install.ts` 的 `isEntryStep`）。
 
-## 8. 源码 checkout 解析
+## 8. 来源目录解析
 
-PATH 上的 `gitgator` 是已装版本，没有 `.git`、没有 `examples/`；update、install、规则命令要从源码 checkout 导出与读示例，统一经 `resolveSourceCheckout`（`src/app/source-checkout.ts`，生产接线 `src/entry/cli/source-checkout.ts`）：
+PATH 上的 `gitgator` 是已装版本，没有 `.git`、没有 `examples/`；update、install 要从来源目录导出与读示例，统一经 `resolveSourceCheckout`（`src/app/source-checkout.ts`，生产接线 `src/entry/cli/source-checkout.ts`）。来源目录是 git 仓（`.git` 是目录，或 worktree 的文件），或 npm 包目录（`package.json` 的 `name` 是 `gitgator` 且带 `release.json`，只有发布包里才有）：
 
-1. 启动器所在仓有 `.git`（目录，或 worktree 的文件）→ 用它（真实路径）。
-2. 否则读 `~/.config/gitgator/config` 的 `source`：必须是绝对路径（`src/domain/config.ts`）、本身是目录不是链接、真实路径等于写下的值、含 `.git`。
+1. 启动器所在目录是两者之一 → 用它（真实路径）。
+2. 否则读 `~/.config/gitgator/config` 的 `source`：必须是绝对路径（`src/domain/config.ts`）、本身是目录不是链接、真实路径等于写下的值、是两者之一。
 3. 都不是 → `notSourceCheckout`。
+
+改规则不经这里（§3.4）。
 
 安装第 1–3 步结束时把 checkout 的真实路径写进 `source`（`src/app/init-config.ts`）；此外从启动器所在仓解析出 checkout、`update` 或一键 `install` 激活成功后，也把它记进 `source`，同值不写（`src/entry/cli/daily-ports.ts` 的 `rememberSource`、`src/domain/config.ts` 的 `withSourceLine`）。`source` 只决定从哪导出，不决定信任：你的账号能改它指向别的仓，但导出的提交仍要你确认，root 仍复算哈希，改规则时还有 `--rules-only` 的逐字节比对。
 

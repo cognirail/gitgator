@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import { FetchGithubContents } from '../../adapter/fetch-github-contents.ts';
+import { FetchPackageRegistry } from '../../adapter/fetch-package-registry.ts';
 import { KeychainReadTokenStore } from '../../adapter/keychain-read-token-store.ts';
 import { KeychainReadTokenWriter } from '../../adapter/keychain-read-token-writer.ts';
 import { NodeFileSystem } from '../../adapter/node-file-system.ts';
@@ -22,6 +23,10 @@ import { Doctor, type CheckResult, type ReadGateResult } from '../../app/doctor.
 import { Probe } from '../../app/probe.ts';
 import { runReadGate, type ReadGateDependencies } from '../../app/read-gate.ts';
 import { ReadTokenSetup, readRouteValues } from '../../app/read-token.ts';
+import { GitReleaseSource } from '../../app/git-release-source.ts';
+import { InstalledReleaseSource } from '../../app/installed-release-source.ts';
+import { PackageReleaseSource } from '../../app/package-release-source.ts';
+import type { ReleaseSource } from '../../app/release-source.ts';
 import { ReleaseUpdate } from '../../app/release-update.ts';
 import { loadUserConfig } from '../../app/user-config-file.ts';
 import { parseAdminLine } from '../../domain/admin-protocol.ts';
@@ -32,7 +37,7 @@ import { formatIdentity } from '../../domain/identity.ts';
 import { PRODUCTION_GATEWAY_CONFIG, PRODUCTION_LAYOUT } from '../../domain/install-layout.ts';
 import { isNodeArchitecture, isPinnedArchive, nodeArchive } from '../../domain/node-runtime.ts';
 import { isReadRouteOn } from '../../domain/read-route.ts';
-import { POLICY_DIRECTORY, RELEASE_STATE_FILE } from '../../domain/release.ts';
+import { NPM_REGISTRY, POLICY_DIRECTORY, RELEASE_STATE_FILE } from '../../domain/release.ts';
 import { selectAdminCatalog } from '../../i18n/admin-catalog.ts';
 import type { PushAttempt } from '../../port/canary-push.ts';
 import type { GithubContents } from '../../port/github-contents.ts';
@@ -40,8 +45,8 @@ import type { LocalFiles } from '../../port/local-files.ts';
 import type { ProcessRunner, RunResult } from '../../port/process-runner.ts';
 
 import type { CliContext } from './context.ts';
-import { readOrEmpty, type DailyPorts } from './daily-ports.ts';
-import { sourceCheckout } from './source-checkout.ts';
+import { readOrEmpty, type DailyPorts, type StageSpec } from './daily-ports.ts';
+import { ownAdminEntry, sourceCheckout } from './source-checkout.ts';
 import { formatCheckRecord } from './render-check-rows.ts';
 
 /** probe 与 read-token 带写能力的端口；runner 也跑它们的只读命令（记录器放行只读、记下其余） */
@@ -50,7 +55,7 @@ export interface UserWrites {
   readonly files: LocalFiles;
   readonly contents: (token: string) => GithubContents;
 }
-const UNINSTALL_ENTRY = path.resolve(import.meta.dirname, '..', 'admin', 'uninstall.ts');
+const UNINSTALL_ENTRY = ownAdminEntry('uninstall');
 const GIT = '/usr/bin/git';
 const GH_PATHS = ['/opt/homebrew/bin/gh', '/usr/local/bin/gh'] as const;
 const SERVE = path.join(PRODUCTION_LAYOUT.entry, 'gitgator-serve');
@@ -310,16 +315,49 @@ function doctor(context: CliContext, ports: () => DailyPorts): DailyPorts['docto
   };
 }
 
+function releaseSource(context: CliContext, spec: StageSpec): ReleaseSource {
+  const store = new NodeReleaseStore(false);
+  switch (spec.kind) {
+    case 'git': {
+      return new GitReleaseSource(
+        {
+          git: PRODUCTION_GATEWAY_CONFIG.git,
+          gitEnv: { PATH: SYSTEM_PATH, HOME: context.home, GIT_CONFIG_NOSYSTEM: '1' },
+          runner: context.runner,
+          store,
+        },
+        spec.repository,
+        spec.revision,
+      );
+    }
+    case 'package': {
+      return new PackageReleaseSource(
+        {
+          fileSystem: new NodeFileSystem(),
+          runner: context.runner,
+          store,
+          registry: new FetchPackageRegistry(NPM_REGISTRY, fetch),
+        },
+        spec.directory,
+      );
+    }
+    case 'installed': {
+      return new InstalledReleaseSource(
+        { fileSystem: new NodeFileSystem(), store },
+        PRODUCTION_LAYOUT.entry,
+        spec.commit,
+      );
+    }
+  }
+}
+
 function stage(context: CliContext): DailyPorts['stage'] {
-  return async (revision, repository) => {
+  return async (spec) => {
     const architecture = process.arch;
     if (!isNodeArchitecture(architecture)) {
       throw new Error(`unsupported architecture ${architecture} (macOS arm64 / x64)`);
     }
     return new ReleaseUpdate({
-      git: PRODUCTION_GATEWAY_CONFIG.git,
-      gitEnv: { PATH: SYSTEM_PATH, HOME: context.home, GIT_CONFIG_NOSYSTEM: '1' },
-      runner: context.runner,
       fileSystem: new NodeFileSystem(),
       store: new NodeReleaseStore(false),
       nodeArchive: nodeArchive(architecture),
@@ -328,8 +366,7 @@ function stage(context: CliContext): DailyPorts['stage'] {
       ),
       isPinnedArchive: (content) => isPinnedArchive(architecture, content),
     }).run({
-      repository,
-      revision,
+      source: releaseSource(context, spec),
       configDirectory: path.join(context.home, '.config', 'gitgator'),
       stagingParent: tmpdir(),
     });

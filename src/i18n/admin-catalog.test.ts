@@ -154,6 +154,10 @@ const UPDATE = {
   configInvalid: { code: 'configInvalid', issues: [{ code: 'unknownKey', line: 2, key: 'k' }] },
   policyFileMissing: { code: 'policyFileMissing', path: '~/.config/gitgator/keywords' },
   nodeChecksum: { code: 'nodeChecksum', url: 'https://nodejs.org/dist/node.tar.gz' },
+  packageInfoInvalid: { code: 'packageInfoInvalid', path: '/opt/npm/gitgator/release.json' },
+  packageNotPublished: { code: 'packageNotPublished', version: '1.2.3' },
+  packageRegistry: { code: 'packageRegistry', detail: 'HTTP 503' },
+  packageIntegrity: { code: 'packageIntegrity', version: '1.2.3' },
 } as const satisfies Samples<UpdateIssue>;
 
 const ACTIVATE = {
@@ -353,6 +357,7 @@ const CLI_ISSUES = {
     config: '~/.config/gitgator/config',
     source: '/Users/halo/gg',
   },
+  revisionNotSupported: { code: 'revisionNotSupported', revision: 'v1' },
   dryRunNeedsInit: {
     code: 'dryRunNeedsInit',
     missing: 'keywords',
@@ -442,6 +447,9 @@ const INSTALL_MESSAGES = {
 const CLI_MESSAGES = {
   unknownCommand: { key: 'unknownCommand', name: 'frobnicate' },
   exporting: { key: 'exporting', revision: 'HEAD' },
+  exportingPackage: { key: 'exportingPackage' },
+  exportingInstalled: { key: 'exportingInstalled' },
+  installedCodeKept: { key: 'installedCodeKept' },
   confirmActivate: { key: 'confirmActivate' },
   notActivated: { key: 'notActivated' },
   rootTip: { key: 'rootTip', action: 'install-step-five' },

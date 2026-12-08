@@ -14,9 +14,24 @@ import type { AdminSource, CliIssue } from '../../domain/admin-issue.ts';
 import type { AdminLine } from '../../domain/admin-protocol.ts';
 import type { UserConfig } from '../../domain/config.ts';
 import type { DoctorReport } from '../../domain/doctor-check.ts';
-import { selectAdminCatalog, type AdminCatalog } from '../../i18n/admin-catalog.ts';
+import {
+  selectAdminCatalog,
+  type AdminCatalog,
+  type CliMessage,
+} from '../../i18n/admin-catalog.ts';
 
 import type { CliContext } from './context.ts';
+
+/** 暂存从哪导出：源码仓的某个提交、npm 包（版本以 release.json 为准）、或已装版本（只改规则） */
+export type StageSpec =
+  | { readonly kind: 'git'; readonly repository: string; readonly revision: string }
+  | { readonly kind: 'package'; readonly directory: string }
+  | { readonly kind: 'installed'; readonly commit: string };
+
+/** update / install 首装：导出来源目录的代码（revision 只对 git 来源有效）；rulesOnly：沿用已装代码，只换 policy */
+export type ActivatePlan =
+  | { readonly kind: 'update'; readonly revision?: string | undefined }
+  | { readonly kind: 'rulesOnly'; readonly commit: string };
 
 export type AskToken = (owner: string, url: string) => Promise<string | undefined>;
 
@@ -40,8 +55,8 @@ export interface DailyPorts {
   readonly sourceCheckout: () => Promise<SourceCheckout>;
   /** activate 成功后把源 checkout 记进你配置的 source（同值不写）：之后从 PATH 上的已装版本跑也找得到 */
   readonly rememberSource: (checkout: string) => Promise<void>;
-  /** 从 repository（已解析的源 checkout）导出 revision 并暂存 */
-  readonly stage: (revision: string, repository: string) => Promise<UpdateOutcome>;
+  /** 按来源导出代码并暂存 */
+  readonly stage: (spec: StageSpec) => Promise<UpdateOutcome>;
   readonly removeStaging: (staging: string) => Promise<void>;
   readonly probe: (
     config: UserConfig,
@@ -135,32 +150,85 @@ export async function withConfig(
   );
 }
 
-/** 导出暂存 → 展示差异与哈希 → 确认 → activate；暂存目录用完即删（activate 已拷进 root 区） */
+/** update 计划 → 暂存来源；来源目录找不到或 npm 包带了 rev 返回拒因 */
+async function resolveStageSpec(
+  ports: DailyPorts,
+  plan: ActivatePlan,
+): Promise<
+  | { readonly ok: true; readonly spec: StageSpec; readonly remember?: string | undefined }
+  | { readonly ok: false; readonly issue: CliIssue }
+> {
+  if (plan.kind === 'rulesOnly') {
+    return { ok: true, spec: { kind: 'installed', commit: plan.commit } };
+  }
+  const checkout = await ports.sourceCheckout();
+  if (!checkout.ok) {
+    return checkout;
+  }
+  // 从 launcher 所在目录跑成功后记下 source，之后从 PATH 上的已装版本跑 update 也找得到它
+  const remember = checkout.isLauncher ? checkout.path : undefined;
+  if (checkout.kind === 'git') {
+    const spec = {
+      kind: 'git',
+      repository: checkout.path,
+      revision: plan.revision ?? 'HEAD',
+    } as const;
+    return { ok: true, spec, remember };
+  }
+  return plan.revision === undefined
+    ? { ok: true, spec: { kind: 'package', directory: checkout.path }, remember }
+    : { ok: false, issue: { code: 'revisionNotSupported', revision: plan.revision } };
+}
+
+function exportingMessage(spec: StageSpec): CliMessage {
+  switch (spec.kind) {
+    case 'git': {
+      return { key: 'exporting', revision: spec.revision };
+    }
+    case 'package': {
+      return { key: 'exportingPackage' };
+    }
+    case 'installed': {
+      return { key: 'exportingInstalled' };
+    }
+  }
+}
+
+function stagedLabel(
+  catalog: AdminCatalog,
+  outcome: Extract<UpdateOutcome, { kind: 'staged' }>,
+): string {
+  const version = outcome.version === undefined ? '' : `${outcome.version} · `;
+  const subject = outcome.subject ?? catalog.cliMessage({ key: 'installedCodeKept' });
+  return `${version}${outcome.commit} ${subject}`;
+}
+
+/** 导出暂存 → 展示版本、提交与说明 → 确认 → activate；暂存目录用完即删（activate 已拷进 root 区） */
 export async function stageAndActivate(
   context: CliContext,
   ports: DailyPorts,
-  revision: string,
-  isRulesOnly: boolean,
+  plan: ActivatePlan,
 ): Promise<number> {
-  const checkout = await ports.sourceCheckout();
-  if (!checkout.ok) {
-    return refuse(context, checkout.issue);
+  const resolved = await resolveStageSpec(ports, plan);
+  if (!resolved.ok) {
+    return refuse(context, resolved.issue);
   }
   const catalog = adminCatalog(context);
-  const spinner = context.prompter.spin(catalog.cliMessage({ key: 'exporting', revision }));
-  const outcome = await ports.stage(revision, checkout.path);
+  const { spec } = resolved;
+  const spinner = context.prompter.spin(catalog.cliMessage(exportingMessage(spec)));
+  const outcome = await ports.stage(spec);
   if (outcome.kind === 'refused') {
     spinner.stop(false, catalog.updateIssue(outcome.issue));
     return 1;
   }
-  // 激活前只给人看 commit 与说明首行：diff 太大，终端里也没人读；哈希由 root 侧复算比对
-  spinner.stop(true, `${outcome.commit} ${outcome.subject}`);
+  // 激活前只给人看版本、提交与说明首行：diff 太大，终端里也没人读；哈希由 root 侧复算比对
+  spinner.stop(true, stagedLabel(catalog, outcome));
   try {
     if (!(await context.prompter.confirm(catalog.cliMessage({ key: 'confirmActivate' }), false))) {
       context.prompter.note('info', catalog.cliMessage({ key: 'notActivated' }));
       return 1;
     }
-    const flag = isRulesOnly ? ['--rules-only'] : [];
+    const flag = plan.kind === 'rulesOnly' ? ['--rules-only'] : [];
     const exitCode = renderLine(
       context,
       'activate',
@@ -170,9 +238,8 @@ export async function stageAndActivate(
         isFreshPassword: true,
       }),
     );
-    // 从源 checkout 里跑成功：记下 source，之后从 PATH 上的已装版本跑 update / 改规则也找得到它
-    if (exitCode === 0 && checkout.isLauncher) {
-      await ports.rememberSource(checkout.path);
+    if (exitCode === 0 && resolved.remember !== undefined) {
+      await ports.rememberSource(resolved.remember);
     }
     return exitCode;
   } finally {
@@ -212,7 +279,7 @@ export async function applyRuleEdit(
   );
   return commit === undefined
     ? refuse(context, { code: 'installedCommitMissing' })
-    : stageAndActivate(context, ports, commit, true);
+    : stageAndActivate(context, ports, { kind: 'rulesOnly', commit });
 }
 
 export function writeStatus(

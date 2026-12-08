@@ -722,6 +722,24 @@ export const ADMIN_ZH: AdminTexts = {
       case 'nodeChecksum': {
         return next(`下载的 node 与钉死的校验值不符：${issue.url}`, '换个网络后 gitgator update');
       }
+      case 'packageInfoInvalid': {
+        return next(
+          `${issue.path} 缺失或不是合格的发布信息`,
+          'npm i -g gitgator 重装后 gitgator update',
+        );
+      }
+      case 'packageNotPublished': {
+        return next(`npm 上没有 gitgator ${issue.version}`, 'npm i -g gitgator 后 gitgator update');
+      }
+      case 'packageRegistry': {
+        return next(`取不到 npm 上的 gitgator 包：${issue.detail}`, '换个网络后 gitgator update');
+      }
+      case 'packageIntegrity': {
+        return next(
+          `下载的 gitgator ${issue.version} 与 npm 登记的完整性值不符，没有导出`,
+          '换个网络后 gitgator update；仍不符就别装，去仓库提 issue',
+        );
+      }
     }
   },
 
@@ -976,10 +994,18 @@ export const ADMIN_ZH: AdminTexts = {
     switch (issue.code) {
       case 'notSourceCheckout': {
         const source =
-          issue.source === undefined ? '' : `；${issue.source} 不是不经链接的目录或里面没有 .git`;
+          issue.source === undefined
+            ? ''
+            : `；${issue.source} 不是不经链接的目录，或既不是 git 仓也不是 gitgator npm 包`;
         return next(
-          `当前运行的是已装版本（${issue.launcher}），找不到源码 checkout${source}`,
-          `在源码 checkout 里跑一次 gitgator install，或在 ${issue.config} 加一行 source = <checkout 绝对路径>`,
+          `当前运行的是已装版本（${issue.launcher}），找不到源码 checkout 或 npm 包${source}`,
+          `npm i -g gitgator 后跑 gitgator update，或在 ${issue.config} 加一行 source = <checkout 或包目录的绝对路径>`,
+        );
+      }
+      case 'revisionNotSupported': {
+        return next(
+          `从 npm 包更新只装包本身那一版，不收版本参数 ${issue.revision}`,
+          'npm i -g gitgator@<版本> 后 gitgator update',
         );
       }
       case 'dryRunNeedsInit': {
@@ -1235,6 +1261,15 @@ export const ADMIN_ZH: AdminTexts = {
       }
       case 'exporting': {
         return `导出 ${message.revision}`;
+      }
+      case 'exportingPackage': {
+        return '从 npm 下载并核对 gitgator 包';
+      }
+      case 'exportingInstalled': {
+        return '照拷已装版本的代码，换上新规则';
+      }
+      case 'installedCodeKept': {
+        return '（代码沿用已装版本，只换规则）';
       }
       case 'confirmActivate': {
         return '激活这个提交？';

@@ -784,6 +784,30 @@ export const ADMIN_EN: AdminTexts = {
           'switch networks, then gitgator update',
         );
       }
+      case 'packageInfoInvalid': {
+        return next(
+          `${issue.path} is missing or is not valid release information`,
+          'reinstall with npm i -g gitgator, then gitgator update',
+        );
+      }
+      case 'packageNotPublished': {
+        return next(
+          `gitgator ${issue.version} is not on npm`,
+          'npm i -g gitgator, then gitgator update',
+        );
+      }
+      case 'packageRegistry': {
+        return next(
+          `Cannot fetch the gitgator package from npm: ${issue.detail}`,
+          'switch networks, then gitgator update',
+        );
+      }
+      case 'packageIntegrity': {
+        return next(
+          `The downloaded gitgator ${issue.version} does not match the integrity npm records; nothing was exported`,
+          'switch networks, then gitgator update; if it still differs, do not install and open an issue',
+        );
+      }
     }
   },
 
@@ -1083,10 +1107,16 @@ export const ADMIN_EN: AdminTexts = {
         const source =
           issue.source === undefined
             ? ''
-            : `; ${issue.source} is not a directory reached without links, or has no .git`;
+            : `; ${issue.source} is not a directory reached without links, or is neither a git repository nor the gitgator npm package`;
         return next(
-          `This is the installed version (${issue.launcher}) and no source checkout was found${source}`,
-          `run gitgator install once inside the source checkout, or add source = <absolute checkout path> to ${issue.config}`,
+          `This is the installed version (${issue.launcher}) and no source checkout or npm package was found${source}`,
+          `npm i -g gitgator, then gitgator update; or add source = <absolute path of the checkout or package> to ${issue.config}`,
+        );
+      }
+      case 'revisionNotSupported': {
+        return next(
+          `Updating from the npm package installs that package's own version; it takes no revision ${issue.revision}`,
+          'npm i -g gitgator@<version>, then gitgator update',
         );
       }
       case 'dryRunNeedsInit': {
@@ -1378,6 +1408,15 @@ export const ADMIN_EN: AdminTexts = {
       }
       case 'exporting': {
         return `export ${message.revision}`;
+      }
+      case 'exportingPackage': {
+        return 'download and verify the gitgator package from npm';
+      }
+      case 'exportingInstalled': {
+        return 'copy the installed code and apply the new rules';
+      }
+      case 'installedCodeKept': {
+        return '(installed code kept, rules only)';
       }
       case 'confirmActivate': {
         return 'Activate this commit?';

@@ -25,7 +25,7 @@ import {
 import { COMMANDS, dispatch } from './commands.ts';
 import type { CliContext } from './context.ts';
 import { FeedbackRootRunner } from './feedback-root-runner.ts';
-import { LAUNCHER_ROOT, userConfigFile } from './source-checkout.ts';
+import { ownAdminEntry, userConfigFile } from './source-checkout.ts';
 
 const SUDO = '/usr/bin/sudo';
 
@@ -66,7 +66,7 @@ async function assemble(): Promise<CliContext> {
     rootRunner: new FeedbackRootRunner(
       new SudoRootRunner({
         installed: PRODUCTION_LAYOUT.entry,
-        repository: LAUNCHER_ROOT,
+        bootstrapEntry: ownAdminEntry('activate'),
         currentNode: process.execPath,
         inspector: new NodePathInspector(),
         sudo: SUDO,

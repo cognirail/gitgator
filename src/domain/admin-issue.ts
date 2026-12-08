@@ -124,7 +124,11 @@ export type UpdateIssue =
   | { readonly code: 'configMissing'; readonly path: string }
   | { readonly code: 'configInvalid'; readonly issues: readonly ConfigIssue[] }
   | { readonly code: 'policyFileMissing'; readonly path: string }
-  | { readonly code: 'nodeChecksum'; readonly url: string };
+  | { readonly code: 'nodeChecksum'; readonly url: string }
+  | { readonly code: 'packageInfoInvalid'; readonly path: string }
+  | { readonly code: 'packageNotPublished'; readonly version: string }
+  | { readonly code: 'packageRegistry'; readonly detail: string }
+  | { readonly code: 'packageIntegrity'; readonly version: string };
 
 export type ActivateIssue =
   | { readonly code: 'rulesOnlyCodeChanged'; readonly paths: readonly string[] }
@@ -175,6 +179,8 @@ export type CliIssue =
       readonly config: string;
       readonly source?: string;
     }
+  /** npm 包来源只能导出包本身那一版，不认 update <rev> */
+  | { readonly code: 'revisionNotSupported'; readonly revision: string }
   /** install --dry-run 不问不写：问答缺哪一项（config 本身、关键字表、pass_hosts）就停下 */
   | {
       readonly code: 'dryRunNeedsInit';

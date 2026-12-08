@@ -180,8 +180,8 @@ github.com/<owner>/<repo>  <路径通配>  <规则通配>
 
 helper 和网关只读固定入口下已激活的那份规则，改 `~/.config/gitgator/` 不会直接生效。两种改法：
 
-- **一步改规则**：`gitgator allow add …`、`gitgator keywords add …`、`gitgator pass add …` 校验格式、写进你的文件（已有同一条就不重复写），再用已装版本的提交重建一份暂存目录，展示提交与说明首行，确认后 sudo 激活（`--rules-only`：root 核对只有 `policy/` 变了）。不带 `add` 列出每条是否已生效（`✓` / `✗`）。`allow add` 可加 `-m <说明>`，写成带日期的注释。
-- **其他改动**（`owners`、`identity`、`lang`、`refuse_remote_hosts`、手改的文件，或升级 gitGator 本身）：`gitgator update`，导出 HEAD（或 `gitgator update <rev>` 指定提交）连同你的规则，展示提交与说明首行，确认后 sudo 激活（不打 diff：终端里读不了；哈希由 root 复算比对）。
+- **一步改规则**：`gitgator allow add …`、`gitgator keywords add …`、`gitgator pass add …` 校验格式、写进你的文件（已有同一条就不重复写），再从已装版本照拷代码、换上新规则组一份暂存目录（不碰源码仓也不碰 npm），展示已装提交，确认后 sudo 激活（`--rules-only`：root 核对只有 `policy/` 变了）。不带 `add` 列出每条是否已生效（`✓` / `✗`）。`allow add` 可加 `-m <说明>`，写成带日期的注释。
+- **其他改动**（`owners`、`identity`、`lang`、`refuse_remote_hosts`、手改的文件，或升级 gitGator 本身）：`gitgator update`，导出 HEAD（或 `gitgator update <rev>` 指定提交）连同你的规则，展示提交与说明首行，确认后 sudo 激活（不打 diff：终端里读不了；哈希由 root 复算比对）。从 npm 包装的：先 `npm update -g gitgator`，再 `gitgator update`；它从 registry 重新下载这一版、核对 sha512 后导出，确认页多一个版本号，不收 `<rev>`。
 
 ## 7. 命令
 
@@ -354,3 +354,10 @@ ls /usr/local/libexec/gitgator-releases
 mise exec -- pnpm install --frozen-lockfile
 mise exec -- pnpm check   # 类型检查、lint、格式、全部测试；不用 sudo，GitHub 用本地裸仓代替
 ```
+
+## 13. 发布到 npm
+
+`.github/workflows/release.yml`：push 到 main 且改了 `package.json` 时（或手动触发）跑；`package.json` 还是 `private` 或没写 `version`，或 registry 上已有这一版，就整条跳过。否则在 macOS 上 `pnpm check`，写 `release.json`（版本、当前提交、说明首行），`npm publish`（`prepack` 编译出 `dist/`）。走 npm trusted publishing：不存长期令牌，公开仓自动带 provenance。
+
+- 发新版：改 `package.json` 的 `version`，提交并推 main。漏发的版本手动触发一次就补上（判据是 registry 有没有这一版，不是 git diff）。
+- 首发：npm 要求包先存在才能登记 trusted publisher，所以第一版在本机手动发：去掉 `private`、写 `version`、按上面的办法写 `release.json`，`npm publish` 后到 npmjs.com 的包设置里登记 GitHub Actions：仓库 `cognirail/gitgator`、workflow 文件名 `release.yml`。之后的版本都走 CI。

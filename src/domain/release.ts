@@ -1,5 +1,7 @@
 // 一个网关版本的文件集：update 以你的账号导出到暂存目录，activate 由 root 核对后组装成版本目录 <releases>/<哈希>。
 // 暂存目录的布局就是版本目录去掉 runtime/ 与 conf、多一个 node 下载包；清单哈希覆盖暂存目录里的全部文件。
+import { createHash } from 'node:crypto';
+
 import { formatIdentity } from './identity.ts';
 import type { UserConfig } from './config.ts';
 import { parseKeywords } from './scan/rules.ts';
@@ -21,6 +23,54 @@ export const LAUNCHERS: ReadonlyMap<string, string> = new Map([
 ]);
 /** update 从提交里导出的目录 */
 export const ARCHIVED_DIRECTORIES = ['src', 'launcher'] as const;
+
+/** npm 上的包名；包目录 = package.json 的 name 是它且带 release.json */
+export const PACKAGE_NAME = 'gitgator';
+/** 发布时由 CI 写进包根的版本信息：版本号、发布的提交与说明首行（update 确认页照旧显示提交与说明） */
+export const RELEASE_INFO_FILE = 'release.json';
+export const NPM_REGISTRY = 'https://registry.npmjs.org/';
+
+export interface ReleaseInfo {
+  readonly version: string;
+  readonly commit: string;
+  readonly subject: string;
+}
+
+const PACKAGE_VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
+
+/** release.json 的内容；字段缺、类型不对、版本号或提交不合格都返回 undefined */
+export function parseReleaseInfo(text: string): ReleaseInfo | undefined {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    // 坏文件按「不是发布包」处理，由调用方给拒因
+    return undefined;
+  }
+  if (typeof value !== 'object' || value === null) {
+    return undefined;
+  }
+  const { version, commit, subject } = value as Record<string, unknown>;
+  return typeof subject === 'string' &&
+    typeof version === 'string' &&
+    typeof commit === 'string' &&
+    PACKAGE_VERSION.test(version) &&
+    isCommitSha(commit)
+    ? { version, commit, subject }
+    : undefined;
+}
+
+const SRI_SHA512 = 'sha512-';
+
+/** registry 给的 dist.integrity（SRI，只认 sha512）与字节是否一致；不是 sha512 的一律不认 */
+export function isIntegrityMatch(content: Uint8Array, integrity: string): boolean {
+  if (!integrity.startsWith(SRI_SHA512)) {
+    return false;
+  }
+  const expected = Buffer.from(integrity.slice(SRI_SHA512.length), 'base64');
+  const actual = createHash('sha512').update(content).digest();
+  return expected.equals(actual);
+}
 
 const EXECUTABLES: ReadonlySet<string> = new Set([...LAUNCHERS.values(), RUNTIME_NODE]);
 const DIRECTORY_MODE = 0o755;

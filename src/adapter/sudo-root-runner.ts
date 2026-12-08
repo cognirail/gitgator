@@ -39,8 +39,8 @@ const MAX_STDOUT_BYTES = 1024 * 1024;
 export interface SudoRootRunnerOptions {
   /** 固定入口（PRODUCTION_LAYOUT.entry） */
   readonly installed: string;
-  /** 本仓根目录：只在固定入口不存在或是旧版真目录、且跑 activate 时用 */
-  readonly repository: string;
+  /** 本进程自己那份 activate 入口（源码里的 .ts，或 npm 包里编译好的 .js）：只在固定入口不存在或是旧版真目录时用 */
+  readonly bootstrapEntry: string;
   /** 当前 node（process.execPath）：同上，只给 activate 用 */
   readonly currentNode: string;
   readonly inspector: PathInspector;
@@ -64,7 +64,7 @@ export class SudoRootRunner implements RootRunner {
       }
       return {
         node: this.options.currentNode,
-        file: path.join(this.options.repository, ADMIN_DIRECTORY, entry),
+        file: this.options.bootstrapEntry,
       };
     }
     const node = path.join(installed, RUNTIME_NODE);

@@ -4,17 +4,35 @@
   "type": "module",
   "description": "GitHub push gateway for macOS: write credentials live only with a dedicated system user; every push is scanned before it is forwarded.",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cognirail/gitgator.git"
+  },
+  "bin": {
+    "gitgator": "bin/gitgator.js"
+  },
+  "files": [
+    "bin",
+    "dist",
+    "src",
+    "launcher",
+    "examples",
+    "release.json",
+    "README.zh-CN.md"
+  ],
   "packageManager": "pnpm@11.21.0",
   "engines": {
     "node": ">=24.22.2"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.build.json",
     "lint": "eslint",
     "lint:fix": "eslint --fix . && prettier --write .",
     "format:check": "prettier --check .",
     "test": "node --test \"src/**/*.test.ts\"",
-    "check": "pnpm typecheck && pnpm lint && pnpm format:check && pnpm test"
+    "check": "pnpm typecheck && pnpm lint && pnpm format:check && pnpm test",
+    "prepack": "tsc -p tsconfig.build.json"
   },
   "prettier": "@cognirail/eslint-config/prettier",
   "devDependencies": {
