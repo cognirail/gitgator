@@ -57,13 +57,14 @@ git fetch / pull / clone → 经 HTTPS 直连 GitHub，用 Keychain 里按 owner
 
 ## 安装
 
-前提：macOS（arm64 或 x64）、CommandLineTools（`xcode-select --install`）、装好之前跑 CLI 用的 Node.js 由 [mise](https://mise.jdx.dev/) 提供、一个 GitHub 账号。
+前提：macOS（arm64 或 x64）、CommandLineTools（`xcode-select --install`）、Node.js 24.22.2 或更新、一个 GitHub 账号。
 
 ```sh
-git clone https://github.com/cognirail/gitgator
-cd gitgator
-mise exec -- node src/entry/cli/main.ts install   # 第 1–3 步（语言、配置、关键字、放行 host），再装第一个网关版本，再做第 4–7 步
+npm i -g gitgator
+gitgator install   # 第 1–3 步（语言、配置、关键字、放行 host），再装第一个网关版本，再做第 4–7 步
 ```
+
+也可以从源码装：`git clone https://github.com/cognirail/gitgator`，在仓里跑 `mise exec -- node src/entry/cli/main.ts install`。
 
 用你自己的账号跑，不要加 `sudo`：需要 root 的地方 gitGator 自己调 `sudo -k`。每步记进度，中断了重跑同一条命令。`gitgator install --dry-run` 打印将执行的每个动作，不改任何东西。有三件事故意留给你手动做：签写令牌、签只读令牌、在 GitHub 上撤掉本机的写权限。细节见 [docs/manual.md](docs/manual.md)。
 
@@ -76,7 +77,7 @@ mise exec -- node src/entry/cli/main.ts install   # 第 1–3 步（语言、配
 3. **自检：** `gitgator doctor`（`gitgator doctor --fix` 逐项问过后修能自动修的）。
 4. **看最近的推送：** `gitgator log` 把网关日志和你的分流日志合在一起。
 
-改了 `owners`、`identity` 等配置键，或拉了新版 gitGator：跑 `gitgator update`。
+改了 `owners`、`identity` 等配置键：跑 `gitgator update`。升级 gitGator：`npm update -g gitgator` 后 `gitgator update`（源码装的：拉新代码后 `gitgator update`）。
 
 ## 代价
 

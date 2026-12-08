@@ -57,13 +57,14 @@ It scans everything new in the push: commit messages, file names, file contents 
 
 ## Install
 
-Requirements: macOS (arm64 or x64), CommandLineTools (`xcode-select --install`), [mise](https://mise.jdx.dev/) for the Node.js used before install, and a GitHub account.
+Requirements: macOS (arm64 or x64), CommandLineTools (`xcode-select --install`), Node.js 24.22.2 or later, and a GitHub account.
 
 ```sh
-git clone https://github.com/cognirail/gitgator
-cd gitgator
-mise exec -- node src/entry/cli/main.ts install   # steps 1-3 (language, config, keywords, pass hosts), then the first gateway release, then steps 4-7
+npm i -g gitgator
+gitgator install   # steps 1-3 (language, config, keywords, pass hosts), then the first gateway release, then steps 4-7
 ```
+
+From a source checkout instead: `git clone https://github.com/cognirail/gitgator`, then `mise exec -- node src/entry/cli/main.ts install` inside it.
 
 Run as yourself, never with `sudo`: gitGator calls `sudo -k` itself where root is needed. Each step records its progress; if it stops, run the same command again. `gitgator install --dry-run` prints every action it would take without changing anything. You do three things by hand, on purpose: issue the write token, issue the read-only tokens, and remove this machine's write access on GitHub. Details: [docs/manual.md](docs/manual.md).
 
@@ -76,7 +77,7 @@ Upgrading from the old bash version: follow "从旧版迁移" in [docs/manual.md
 3. **Check health:** `gitgator doctor` (`gitgator doctor --fix` offers to repair what it can, asking first).
 4. **See recent pushes:** `gitgator log` merges the gateway log and your routing log.
 
-Changed `owners`, `identity` or another config key, or pulled a new gitGator version? Run `gitgator update`.
+Changed `owners`, `identity` or another config key? Run `gitgator update`. New gitGator version: `npm update -g gitgator`, then `gitgator update` (from a source checkout: pull, then `gitgator update`).
 
 ## Costs
 
