@@ -19,6 +19,7 @@ import { startFakeGithubApi } from '../testing/fake-github-api.ts';
 import { fakeClassicToken } from '../testing/fake-tokens.ts';
 import { GIT } from '../testing/git-fixture.ts';
 import { RecordingProcessRunner } from '../testing/recording-process-runner.ts';
+import { MemoryCheckLog } from '../testing/memory-check-log.ts';
 
 import { InstallStepFive, type StepFiveOutcome } from './install-step-five.ts';
 
@@ -50,8 +51,13 @@ async function stepFive(
   where: CanaryWorld,
   token: string | undefined,
   apiBase = api.base,
-): Promise<{ readonly outcome: StepFiveOutcome; readonly runner: RecordingProcessRunner }> {
+): Promise<{
+  readonly outcome: StepFiveOutcome;
+  readonly runner: RecordingProcessRunner;
+  readonly checkLog: MemoryCheckLog;
+}> {
   const runner = new RecordingProcessRunner(new NodeProcessRunner());
+  const checkLog = new MemoryCheckLog();
   const outcome = await new InstallStepFive({
     paths: {
       state: where.state,
@@ -67,9 +73,10 @@ async function stepFive(
     accountFor: (value): FetchGithubAccount => new FetchGithubAccount(apiBase, value, fetch),
     lookupWith: (header): FetchGithubApi =>
       new FetchGithubApi(apiBase, header, new NodeFileSystem(), fetch),
+    checkLog,
     now: (): Date => new Date(),
   }).run(token);
-  return { outcome, runner };
+  return { outcome, runner, checkLog };
 }
 
 function issueCode(outcome: StepFiveOutcome): string {
@@ -78,7 +85,18 @@ function issueCode(outcome: StepFiveOutcome): string {
 
 void test('首装：登记令牌、建私有 canary 写回配置、经网关推通、闸门用例过、记下 login 的 canary、写 stage5', async () => {
   const where = world({ upstreams: ['halo/gitgator-canary'] });
-  const { outcome, runner } = await stepFive(where, TOKEN);
+  const { outcome, runner, checkLog } = await stepFive(where, TOKEN);
+  assert.deepEqual(checkLog.lines(), [
+    'ok previousStage',
+    'ok userConfig',
+    'ok gatewayHome',
+    'ok writeToken',
+    'ok canaries',
+    'ok canaryPush',
+    'ok gateSecretBlocked',
+    'ok gateWorkflowPushed',
+    'ok stageMarker',
+  ]);
   assert.deepEqual(outcome, {
     kind: 'done',
     isTokenRegistered: true,

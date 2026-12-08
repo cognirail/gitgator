@@ -15,11 +15,13 @@ import {
   PUSH_PREFIXES,
   pushRouteKey,
 } from '../domain/push-route.ts';
+import type { CheckLog } from '../port/check-log.ts';
 import type { LinkReader } from '../port/link-reader.ts';
 import type { PathInspector } from '../port/path-inspector.ts';
 import type { ReleaseStore } from '../port/release-store.ts';
 import type { UserGitConfig } from '../port/user-git-config.ts';
 import { isScanHit } from './canary-push.ts';
+import { Checks } from './checks.ts';
 import { readUserConfig, type UserShell } from './canary-user.ts';
 
 const SHARED_DIRECTORY = 0o755;
@@ -68,6 +70,8 @@ export interface StepSevenDependencies {
   /** 以你的账号执行（生产 sudo -u <你> env -i HOME= PATH=） */
   readonly shell: UserShell;
   readonly gitConfig: UserGitConfig;
+  /** 每项验证结束各记一条（给人看的进度） */
+  readonly checkLog: CheckLog;
   readonly now: () => Date;
 }
 
@@ -96,9 +100,17 @@ export async function isPushRouteConfigured(gitConfig: UserGitConfig): Promise<b
 
 export class InstallStepSeven {
   private readonly dependencies: StepSevenDependencies;
+  private readonly checks: Checks;
 
   constructor(dependencies: StepSevenDependencies) {
     this.dependencies = dependencies;
+    this.checks = new Checks(dependencies.checkLog, dependencies.now);
+  }
+
+  private async mustBeFile(file: string, refusal: StepSevenIssue): Promise<void> {
+    if (!(await this.isFile(file))) {
+      throw new Refusal(refusal);
+    }
   }
 
   private async isFile(file: string): Promise<boolean> {
@@ -236,36 +248,42 @@ export class InstallStepSeven {
     directory: string,
   ): Promise<readonly string[]> {
     const { paths, now } = this.dependencies;
-    const clone = await this.git('/', [
-      'clone',
-      '--quiet',
-      `${paths.upstreamBase}${canary}.git`,
-      directory,
-    ]);
-    if (!clone.ok) {
-      throw this.gateFailure('clone', clone.output);
-    }
+    await this.checks.run({ key: 'gateClone', canary }, async () => {
+      const clone = await this.git('/', [
+        'clone',
+        '--quiet',
+        `${paths.upstreamBase}${canary}.git`,
+        directory,
+      ]);
+      if (!clone.ok) {
+        throw this.gateFailure('clone', clone.output);
+      }
+    });
     await this.git(directory, ['config', 'user.name', identity.name]);
     await this.git(directory, ['config', 'user.email', identity.email]);
     const left: string[] = [];
-    const stamp = now().toISOString();
-    if (!(await this.isCommitted(directory, 'README.md', `gitgator gate ${stamp}\n`))) {
-      throw this.gateFailure('push', 'commit failed');
-    }
-    const push = await this.probePush(directory, left);
-    if (!push.ok) {
-      throw this.gateFailure('push', push.output);
-    }
-    if (!(await this.isCommitted(directory, 'key.txt', `${SAMPLE_SECRET}\n`))) {
-      throw this.gateFailure('secretAccepted', 'commit failed');
-    }
-    const secret = await this.probePush(directory, left);
-    if (secret.ok) {
-      throw this.gateFailure('secretAccepted', '');
-    }
-    if (!isScanHit(secret.output)) {
-      throw this.gateFailure('scanMarkMissing', secret.output);
-    }
+    await this.checks.run({ key: 'gatePush', canary }, async () => {
+      const stamp = now().toISOString();
+      if (!(await this.isCommitted(directory, 'README.md', `gitgator gate ${stamp}\n`))) {
+        throw this.gateFailure('push', 'commit failed');
+      }
+      const push = await this.probePush(directory, left);
+      if (!push.ok) {
+        throw this.gateFailure('push', push.output);
+      }
+    });
+    await this.checks.run({ key: 'gateSecretBlocked', canary }, async () => {
+      if (!(await this.isCommitted(directory, 'key.txt', `${SAMPLE_SECRET}\n`))) {
+        throw this.gateFailure('secretAccepted', 'commit failed');
+      }
+      const secret = await this.probePush(directory, left);
+      if (secret.ok) {
+        throw this.gateFailure('secretAccepted', '');
+      }
+      if (!isScanHit(secret.output)) {
+        throw this.gateFailure('scanMarkMissing', secret.output);
+      }
+    });
     return left;
   }
 
@@ -285,22 +303,29 @@ export class InstallStepSeven {
 
   async run(): Promise<StepSevenOutcome> {
     const { store, paths, now } = this.dependencies;
+    const { checks } = this;
     try {
-      if (!(await this.isFile(path.join(paths.state, PREVIOUS_MARKER)))) {
-        throw new Refusal({ code: 'stageSixMissing' });
-      }
-      if (!(await this.isFile(path.join(paths.userHome, PROBE_MARKERS[1])))) {
-        throw new Refusal({ code: 'probeDenyMissing' });
-      }
-      const { slug, identity } = await this.loginCanary();
-      const isLinkCreated = await this.linkCommands();
-      const isBackupTaken = await this.backupGitconfig();
-      await this.routeOn();
+      await checks.run({ key: 'previousStage', stage: 6 }, () =>
+        this.mustBeFile(path.join(paths.state, PREVIOUS_MARKER), { code: 'stageSixMissing' }),
+      );
+      const denyMarker = path.join(paths.userHome, PROBE_MARKERS[1]);
+      await checks.run({ key: 'probeMarker', marker: denyMarker }, () =>
+        this.mustBeFile(denyMarker, { code: 'probeDenyMissing' }),
+      );
+      const { slug, identity } = await checks.run({ key: 'loginCanary' }, () => this.loginCanary());
+      const isLinkCreated = await checks.run({ key: 'helperLinks' }, () => this.linkCommands());
+      const isBackupTaken = await checks.run(
+        { key: 'gitconfigBackup', file: paths.gitconfig },
+        () => this.backupGitconfig(),
+      );
+      await checks.run({ key: 'pushRoute' }, () => this.routeOn());
       const leftBranches = await this.runGate(slug, identity);
-      await store.writeFile(
-        path.join(paths.state, STAGE_MARKER),
-        `${now().toISOString()}\n`,
-        MARKER_MODE,
+      await checks.run({ key: 'stageMarker', stage: 7 }, () =>
+        store.writeFile(
+          path.join(paths.state, STAGE_MARKER),
+          `${now().toISOString()}\n`,
+          MARKER_MODE,
+        ),
       );
       return { kind: 'done', isLinkCreated, isBackupTaken, leftBranches };
     } catch (error) {

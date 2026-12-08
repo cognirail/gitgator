@@ -5,6 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 
 import { ADMIN_STARTED_MARK, AdminProtocolError } from '../domain/admin-protocol.ts';
+import { CHECK_LINE_PREFIX } from '../domain/check-record.ts';
 import {
   RootAuthenticationError,
   RootEntryBrokenError,
@@ -18,6 +19,7 @@ const ECHO_ENTRY = String.raw`
 process.stderr.write('${ADMIN_STARTED_MARK}\n');
 let stdin = '';
 for await (const chunk of process.stdin) stdin += chunk;
+process.stderr.write('${CHECK_LINE_PREFIX}{"key":"pushRoute","status":"ok","elapsedMs":5}\n');
 process.stderr.write('progress\n');
 process.stdout.write(JSON.stringify({
   kind: 'echo',
@@ -166,7 +168,7 @@ async function withFakeSudo(
   return { runner, log };
 }
 
-void test('提权：一条 sudo [-k] <命令>；入口报启动才回调，启动行不转给 stderr，其余照转', async () => {
+void test('提权：一条 sudo [-k] <命令>；入口报启动才回调，启动行不转给 stderr，记录行转给 onCheck，其余照转', async () => {
   await withTree(async (paths) => {
     const { runner, log } = await withFakeSudo(paths, 0);
     const events: string[] = [];
@@ -180,9 +182,12 @@ void test('提权：一条 sudo [-k] <命令>；入口报启动才回调，启�
       onStderr: (text) => {
         events.push(`stderr ${text.trimEnd()}`);
       },
+      onCheck: (record) => {
+        events.push(`check ${record.status} ${record.key}`);
+      },
     });
     assert.equal(result.line.kind, 'echo');
-    assert.deepEqual(events, ['authenticated', 'stderr progress']);
+    assert.deepEqual(events, ['authenticated', 'check ok pushRoute', 'stderr progress']);
     await runner.run({
       entry: 'activate.ts',
       args: [],
@@ -191,6 +196,8 @@ void test('提权：一条 sudo [-k] <命令>；入口报启动才回调，启�
         events.push(text);
       },
     });
+    // 没给 onCheck：记录行照普通文字转出，不丢
+    assert.ok(events.some((text) => text.startsWith(CHECK_LINE_PREFIX)));
     assert.deepEqual(await log(), [`-k ${ENV_PROGRAM}`, `${ENV_PROGRAM} -i`]);
   });
 });

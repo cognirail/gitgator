@@ -22,6 +22,7 @@ import { NodeProcessRunner } from '../adapter/node-process-runner.ts';
 import { NodeReleaseStore } from '../adapter/node-release-store.ts';
 import { ProcessUserGitConfig } from '../adapter/process-user-git-config.ts';
 import { GIT } from '../testing/git-fixture.ts';
+import { MemoryCheckLog } from '../testing/memory-check-log.ts';
 
 import { UserShell } from './canary-user.ts';
 import { InstallStepSeven, type StepSevenPaths } from './install-step-seven.ts';
@@ -61,6 +62,7 @@ interface World {
   readonly paths: StepSevenPaths;
   readonly upstream: string;
   readonly step: () => InstallStepSeven;
+  readonly checkLog: MemoryCheckLog;
 }
 
 function seedUpstream(root: string, env: Record<string, string>): string {
@@ -107,6 +109,7 @@ function world(): World {
     'owners = halo\nlogin = halo\nidentity = Halo <halo@example.com>\ncanary = halo/canary\n',
   );
   const runner = new NodeProcessRunner();
+  const checkLog = new MemoryCheckLog();
   const asUser = [
     '/usr/bin/env',
     '-i',
@@ -131,8 +134,10 @@ function world(): World {
           prefix: asUser,
           env: {},
         }),
+        checkLog,
         now: (): Date => new Date('2026-12-07T00:00:00Z'),
       }),
+    checkLog,
   };
 }
 
@@ -147,7 +152,7 @@ function upstreamReferences(upstream: string): string {
 }
 
 void test('正常路径：建链接、留 .absent、四条改写、闸门过、写标记；重跑不动链接也不再备份', async () => {
-  const { paths, upstream, step } = world();
+  const { paths, upstream, step, checkLog } = world();
   const referencesBefore = upstreamReferences(upstream);
   const outcome = await step().run();
   assert.deepEqual(outcome, {
@@ -156,6 +161,18 @@ void test('正常路径：建链接、留 .absent、四条改写、闸门过、�
     isBackupTaken: true,
     leftBranches: [],
   });
+  assert.deepEqual(checkLog.lines(), [
+    'ok previousStage',
+    'ok probeMarker',
+    'ok loginCanary',
+    'ok helperLinks',
+    'ok gitconfigBackup',
+    'ok pushRoute',
+    'ok gateClone',
+    'ok gatePush',
+    'ok gateSecretBlocked',
+    'ok stageMarker',
+  ]);
   // 探针以配置身份提交（钩子校验）、只推一次性分支并删掉：上游引用与推送前完全相同
   assert.equal(upstreamReferences(upstream), referencesBefore);
   for (const link of paths.links) {
@@ -266,12 +283,14 @@ void test('后面的链接位置是普通文件：拒绝，前面的链接也一
 });
 
 void test('闸门：含密钥的推送没被拦就拒绝，不写完成标记', async () => {
-  const { paths, upstream, step } = world();
+  const { paths, upstream, step, checkLog } = world();
   rmSync(path.join(upstream, 'hooks', 'pre-receive'));
   const outcome = await step().run();
   assert.equal(outcome.kind, 'refused');
   assert.equal(outcome.issue.code, 'gateFailed');
   assert.equal(outcome.issue.step, 'secretAccepted');
+  // 没过的那一项记 fail，之后的不再记
+  assert.deepEqual(checkLog.lines().slice(-2), ['ok gatePush', 'fail gateSecretBlocked']);
   assert.equal(existsSync(path.join(paths.state, 'stage7')), false);
 });
 

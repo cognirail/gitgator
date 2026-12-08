@@ -9,6 +9,7 @@ import type { Identity } from '../domain/identity.ts';
 import { PRODUCTION_GATEWAY_CONFIG, PRODUCTION_LAYOUT } from '../domain/install-layout.ts';
 import type { AccountDirectory } from '../port/account-directory.ts';
 import type { PushAttempt } from '../port/canary-push.ts';
+import type { CheckLog } from '../port/check-log.ts';
 import type { FileSystem } from '../port/file-system.ts';
 import type { GithubAccount } from '../port/github-account.ts';
 import type { GithubApi } from '../port/github-api.ts';
@@ -73,6 +74,8 @@ export interface StepPorts {
   readonly asUser: readonly string[];
   readonly asGateway: readonly string[];
   readonly sudoersNote: (user: string) => string;
+  /** 各步逐项验证记录的去处：root 入口写 stderr，dry-run 写终端 */
+  readonly checkLog: CheckLog;
 }
 
 function now(): Date {
@@ -106,6 +109,7 @@ export function rootSteps(
       shell,
       pushViaGateway: (canary): Promise<PushAttempt> =>
         ports.pushViaGateway(canary, config.identity),
+      checkLog: ports.checkLog,
       now,
     });
     return args[0] === 'finish' ? step.finish() : step.prepare();
@@ -131,6 +135,7 @@ export function rootSteps(
           runner: ports.runner,
           asGateway: ports.asGateway,
           sudoersNote: ports.sudoersNote,
+          checkLog: ports.checkLog,
           now,
         }).run(invoker.name),
     ],
@@ -153,6 +158,7 @@ export function rootSteps(
           asUser: ports.asUser,
           accountFor: ports.accountFor,
           lookupWith: ports.lookupWith,
+          checkLog: ports.checkLog,
           now,
         }).run(token === '' ? undefined : token);
       },
@@ -177,6 +183,7 @@ export function rootSteps(
           store: ports.store,
           shell,
           gitConfig: ports.gitConfig,
+          checkLog: ports.checkLog,
           now,
         }).run(),
     ],

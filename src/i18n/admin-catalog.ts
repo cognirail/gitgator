@@ -19,6 +19,7 @@ import type {
   UpdateIssue,
 } from '../domain/admin-issue.ts';
 import type { AdminLine } from '../domain/admin-protocol.ts';
+import type { CheckRecord } from '../domain/check-record.ts';
 import type { Language } from '../domain/config.ts';
 import type { DoctorFinding, DoctorFix } from '../domain/doctor-check.ts';
 import type { GhReadIssue } from '../domain/gh-read.ts';
@@ -85,6 +86,8 @@ export interface AdminTexts {
   readGate(owner: string, verdict: FailedReadGate): string;
   /** probe 的一路结果 */
   probeResult(result: ProbeChannelResult): string;
+  /** install 第 4–7 步与 doctor 的一条逐项验证记录（不含 ✓ ⚠ ✗ 符号，耗时够长时带上） */
+  checkRecord(record: CheckRecord): string;
   /** doctor 的一条发现，已含下一步 */
   doctorFinding(finding: DoctorFinding): string;
   /** doctor --fix 逐项确认时问的那一句 */

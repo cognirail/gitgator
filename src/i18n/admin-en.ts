@@ -21,6 +21,14 @@ import type {
   TokenIssue,
   UpdateIssue,
 } from '../domain/admin-issue.ts';
+import {
+  isPlainSubject,
+  shownSeconds,
+  type CheckRecord,
+  type CheckSubject,
+  type DetailedCheckSubject,
+  type PlainCheckKey,
+} from '../domain/check-record.ts';
 import type { DoctorFinding, DoctorFix } from '../domain/doctor-check.ts';
 import type { GhReadIssue } from '../domain/gh-read.ts';
 import type { UninstallReportRow } from '../domain/uninstall-plan.ts';
@@ -142,6 +150,93 @@ function probeOutcome(result: ProbeChannelResult): string {
       return `${result.owner} ${channel}: API rate limited, undecided`;
     }
   }
+}
+
+function detailedSubject(subject: DetailedCheckSubject): string {
+  switch (subject.key) {
+    case 'previousStage': {
+      return `step ${String(subject.stage)} is done`;
+    }
+    case 'stageMarker': {
+      return `write the step ${String(subject.stage)} marker`;
+    }
+    case 'canaryPush': {
+      return `push canary ${subject.canary} through the gateway`;
+    }
+    case 'gateSecretBlocked': {
+      return `gate: a push with a secret is blocked by the gateway scanner (${subject.canary})`;
+    }
+    case 'invokerName': {
+      return `user name ${subject.user} is safe for sudoers`;
+    }
+    case 'entryInstalled': {
+      return `fixed entry is in place: ${subject.entry}`;
+    }
+    case 'gatewayHome': {
+      return `gateway home has the right owner: ${subject.home}`;
+    }
+    case 'sudoers': {
+      return `sudoers rule written and accepted by visudo: ${subject.file}`;
+    }
+    case 'logDirectory': {
+      return `push log directory is ready: ${subject.path}`;
+    }
+    case 'userConfig': {
+      return `config is readable and valid: ${subject.file}`;
+    }
+    case 'gateWorkflowPushed': {
+      return `gate: a workflow file can be pushed (write token has workflow scope, ${subject.canary})`;
+    }
+    case 'probeMarker': {
+      return `probe marker exists: ${subject.marker}`;
+    }
+    case 'gitconfigBackup': {
+      return `back up gitconfig (first time only): ${subject.file}`;
+    }
+    case 'gateClone': {
+      return `gate: fresh clone of canary ${subject.canary}`;
+    }
+    case 'gatePush': {
+      return `gate: a plain push from the fresh clone goes through the gateway (${subject.canary})`;
+    }
+    case 'readGate': {
+      return `read token can read the canary of ${subject.owner}`;
+    }
+    case 'localRepositories': {
+      return `scan local repositories: found ${String(subject.count)}`;
+    }
+    case 'remoteRoutes': {
+      return `every push destination goes through the gateway: checked ${String(subject.count)}`;
+    }
+    case 'scanRoot': {
+      return `scan root exists: ${subject.path}`;
+    }
+    case 'commitIdentity': {
+      return `commit identity equals the gateway identity in repositories with a GitHub remote: checked ${String(subject.count)}`;
+    }
+  }
+}
+
+const PLAIN_SUBJECTS: Readonly<Record<PlainCheckKey, string>> = {
+  gatewayAccount: 'gateway account gitgator is ready',
+  credentialHelper: 'git credential helper set for the gateway account',
+  writeToken: 'write token is registered and usable',
+  canaries: 'a canary repository is ready for every owner',
+  readRoute: 'global read route is on',
+  canaryPerOwner: 'every owner has a canary',
+  ghLogout: 'log out of gh (best effort)',
+  loginCanary: 'config has a canary owned by login',
+  helperLinks: 'command links on PATH are ready',
+  pushRoute: 'global pushInsteadOf has all four entries (read back)',
+  gatewaySelfCheck: 'gateway self-check',
+  legacyInstall: 'fixed entry is not a legacy install',
+  legacySnapshots: 'no repositories added by the legacy add',
+  probeDeny: 'deny probe: direct writes to GitHub are refused',
+  gatewayLog: 'pushes in the last 7 days all have gateway log entries',
+};
+
+function checkSubject(subject: CheckSubject): string {
+  return isPlainSubject(subject) ? PLAIN_SUBJECTS[subject.key] : detailedSubject(subject);
 }
 
 function detail(finding: DoctorFinding, key: string): string {
@@ -814,6 +909,11 @@ export const ADMIN_EN: AdminTexts = {
         );
       }
     }
+  },
+
+  checkRecord(record: CheckRecord): string {
+    const seconds = shownSeconds(record);
+    return seconds === undefined ? checkSubject(record) : `${checkSubject(record)} (${seconds}s)`;
   },
 
   doctorFinding(finding: DoctorFinding): string {

@@ -7,6 +7,7 @@ import type { StepFiveIssue } from '../domain/admin-issue.ts';
 import type { UserConfig } from '../domain/config.ts';
 import { isSameOwner, type GithubRepository } from '../domain/github.ts';
 import { GIT_CREDENTIALS, GIT_CREDENTIALS_NEXT, AUTH_HEADER_NEXT } from '../domain/write-token.ts';
+import type { CheckLog } from '../port/check-log.ts';
 import type { GithubAccount } from '../port/github-account.ts';
 import type { GithubApi } from '../port/github-api.ts';
 import type { PathInspector } from '../port/path-inspector.ts';
@@ -17,6 +18,7 @@ import { readRegisteredToken, verifyToken, writeNextCredentials } from './canary
 import { ensureCanaries } from './canary-ensure.ts';
 import { CanaryClient } from './canary-push.ts';
 import { writeCanaryState } from './canary-state.ts';
+import { Checks } from './checks.ts';
 import { readUserConfig, UserShell, withCanaries } from './canary-user.ts';
 import { AUTH_HEADER_FILE } from './gateway-check.ts';
 
@@ -57,6 +59,8 @@ export interface StepFiveDependencies {
   readonly accountFor: (token: string) => GithubAccount;
   /** 以认证头文件查仓（要 private 字段） */
   readonly lookupWith: (authHeaderFile: string) => GithubApi;
+  /** 每项验证结束各记一条（给人看的进度） */
+  readonly checkLog: CheckLog;
   readonly now: () => Date;
 }
 
@@ -76,10 +80,12 @@ function slugOf(canary: GithubRepository): string {
 export class InstallStepFive {
   private readonly dependencies: StepFiveDependencies;
   private readonly shell: UserShell;
+  private readonly checks: Checks;
 
   constructor(dependencies: StepFiveDependencies) {
     this.dependencies = dependencies;
     this.shell = new UserShell(dependencies.runner, dependencies.asUser);
+    this.checks = new Checks(dependencies.checkLog, dependencies.now);
   }
 
   private async readConfig(): Promise<{ readonly text: string; readonly config: UserConfig }> {
@@ -180,35 +186,46 @@ export class InstallStepFive {
   ): Promise<readonly string[]> {
     const branchesLeft: string[] = [];
     for (const canary of canaries) {
-      const result = await client.push(canary, config.identity);
-      if (!result.isPushed) {
-        throw new Refusal({
-          code: 'canaryPushFailed',
-          canary: slugOf(canary),
-          output: result.output.slice(0, 500),
-        });
-      }
-      if (result.isBranchLeft) {
-        branchesLeft.push(slugOf(canary));
-      }
+      await this.checks.run({ key: 'canaryPush', canary: slugOf(canary) }, async () => {
+        const result = await client.push(canary, config.identity);
+        if (!result.isPushed) {
+          throw new Refusal({
+            code: 'canaryPushFailed',
+            canary: slugOf(canary),
+            output: result.output.slice(0, 500),
+          });
+        }
+        if (result.isBranchLeft) {
+          branchesLeft.push(slugOf(canary));
+        }
+      });
     }
     return branchesLeft;
   }
 
   async run(token: string | undefined): Promise<StepFiveOutcome> {
     const { store, paths, now } = this.dependencies;
+    const { checks } = this;
     try {
-      if ((await store.kind(path.join(paths.state, 'stage4'))) !== 'file') {
-        throw new Refusal({ code: 'stageFourMissing' });
-      }
-      const { text, config } = await this.readConfig();
-      await this.gatewayUid();
-      const isRegistered = await this.isRegistered();
-      if (!isRegistered) {
-        await this.register(token, config.login);
-      }
-      const apiToken = await this.apiToken(token, isRegistered);
-      const { canaries, created } = await this.prepareCanaries(apiToken, text, config);
+      await checks.run({ key: 'previousStage', stage: 4 }, async () => {
+        if ((await store.kind(path.join(paths.state, 'stage4'))) !== 'file') {
+          throw new Refusal({ code: 'stageFourMissing' });
+        }
+      });
+      const { text, config } = await checks.run({ key: 'userConfig', file: paths.userConfig }, () =>
+        this.readConfig(),
+      );
+      await checks.run({ key: 'gatewayHome', home: paths.home }, () => this.gatewayUid());
+      const { isRegistered, apiToken } = await checks.run({ key: 'writeToken' }, async () => {
+        const isKept = await this.isRegistered();
+        if (!isKept) {
+          await this.register(token, config.login);
+        }
+        return { isRegistered: isKept, apiToken: await this.apiToken(token, isKept) };
+      });
+      const { canaries, created } = await checks.run({ key: 'canaries' }, () =>
+        this.prepareCanaries(apiToken, text, config),
+      );
       const client = new CanaryClient(this.shell, paths.userGit, paths.workParent, now);
       const branchesLeft = await this.pushAll(client, canaries, config);
       const [first] = canaries;
@@ -217,16 +234,26 @@ export class InstallStepFive {
       if (first === undefined || own === undefined) {
         throw new Error('no canary for the gate or for login');
       }
-      const gate = await client.gateCases(first, config.identity);
-      if (gate !== undefined) {
-        throw new Refusal(gate);
+      const gateCanary = slugOf(first);
+      for (const [subject, gate] of [
+        [{ key: 'gateSecretBlocked', canary: gateCanary }, client.gateSecret.bind(client)],
+        [{ key: 'gateWorkflowPushed', canary: gateCanary }, client.gateWorkflow.bind(client)],
+      ] as const) {
+        await checks.run(subject, async () => {
+          const issue = await gate(first, config.identity);
+          if (issue !== undefined) {
+            throw new Refusal(issue);
+          }
+        });
       }
-      await writeCanaryState(store, paths.state, own);
-      await store.writeFile(
-        path.join(paths.state, 'stage5'),
-        `${now().toISOString()}\n`,
-        MARKER_MODE,
-      );
+      await checks.run({ key: 'stageMarker', stage: 5 }, async () => {
+        await writeCanaryState(store, paths.state, own);
+        await store.writeFile(
+          path.join(paths.state, 'stage5'),
+          `${now().toISOString()}\n`,
+          MARKER_MODE,
+        );
+      });
       return {
         kind: 'done',
         isTokenRegistered: !isRegistered,

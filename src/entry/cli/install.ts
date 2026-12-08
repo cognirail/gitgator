@@ -53,6 +53,7 @@ import type { Prompter } from '../../port/prompter.ts';
 import type { ReleaseStore } from '../../port/release-store.ts';
 import type { RootRunner } from '../../port/root-runner.ts';
 import type { UserGitConfig } from '../../port/user-git-config.ts';
+import type { CheckLog } from '../../port/check-log.ts';
 
 import { invokerOf, productionStepPorts } from '../admin/install-root-ports.ts';
 
@@ -206,6 +207,16 @@ function dryRunWriter(context: CliContext): RecordDryRun {
 }
 
 /**
+ * 预演里写只记不做，验证「过没过」判不了（判不了的已由 undecidable 另记一行）：逐项验证记录不输出，
+ * 免得把没真做的推送报成 ✓、把没真被拦的报成 ✗
+ */
+const DRY_RUN_CHECKS: CheckLog = {
+  record(): void {
+    // 不输出
+  },
+};
+
+/**
  * --dry-run 的第 4–7 步：同一 InstallFlow、同一份 root 用例装配（productionStepPorts）与同一份 probe / read-token 接线（productionPorts），
  * 只把写端口换成记录器。写只是记下来，靠「写成了没有」下判断的结果（root 步的闸门推送、probe 的推送结果、read-token 的门）判不了：
  * 记一行「看不到」，补上该有的标记，接着预演后面的步骤。
@@ -237,6 +248,7 @@ export async function dryRunSteps(
       invoker,
       runner,
       (user) => context.catalog.sudoersNote(user),
+      DRY_RUN_CHECKS,
       asUser,
     ),
     store,

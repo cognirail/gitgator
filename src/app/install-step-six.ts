@@ -9,11 +9,13 @@ import type { UserConfig } from '../domain/config.ts';
 import { isSameOwner, type GithubRepository } from '../domain/github.ts';
 import { isReadRouteOn } from '../domain/read-route.ts';
 import type { PushAttempt } from '../port/canary-push.ts';
+import type { CheckLog } from '../port/check-log.ts';
 import type { LocalFiles } from '../port/local-files.ts';
 import type { PathInspector } from '../port/path-inspector.ts';
 import type { UserGitConfig } from '../port/user-git-config.ts';
 
 import type { UserShell } from './canary-user.ts';
+import { Checks } from './checks.ts';
 import { readRouteValues } from './read-token.ts';
 
 const STAGE_FIVE = 'stage5';
@@ -53,6 +55,8 @@ export interface StepSixDependencies {
   readonly shell: UserShell;
   /** 以你的账号经网关推一次 canary（生产接 CanaryClient.push） */
   readonly pushViaGateway: (canary: GithubRepository) => Promise<PushAttempt>;
+  /** 每项验证结束各记一条（给人看的进度） */
+  readonly checkLog: CheckLog;
   readonly now: () => Date;
 }
 
@@ -67,9 +71,17 @@ class Refusal extends Error {
 
 export class InstallStepSix {
   private readonly dependencies: StepSixDependencies;
+  private readonly checks: Checks;
 
   constructor(dependencies: StepSixDependencies) {
     this.dependencies = dependencies;
+    this.checks = new Checks(dependencies.checkLog, dependencies.now);
+  }
+
+  private async mustExist(file: string, refusal: StepSixIssue): Promise<void> {
+    if (!(await this.dependencies.files.exists(file))) {
+      throw new Refusal(refusal);
+    }
   }
 
   private canaries(): readonly GithubRepository[] {
@@ -99,20 +111,23 @@ export class InstallStepSix {
   }
 
   async prepare(): Promise<StepSixPrepared> {
-    const { files, state, home, gitConfig, credentialHelper, shell, security } = this.dependencies;
+    const { state, home, gitConfig, credentialHelper, shell, security } = this.dependencies;
+    const { checks } = this;
     try {
-      if (!(await files.exists(path.join(state, STAGE_FIVE)))) {
-        throw new Refusal({ code: 'stageFiveMissing' });
-      }
+      await checks.run({ key: 'previousStage', stage: 5 }, () =>
+        this.mustExist(path.join(state, STAGE_FIVE), { code: 'stageFiveMissing' }),
+      );
       const marker = path.join(home, '.gitgator-probe-allow');
-      if (!(await files.exists(marker))) {
-        throw new Refusal({ code: 'probeAllowMissing', marker });
-      }
-      if (!isReadRouteOn(await readRouteValues(gitConfig), credentialHelper)) {
-        throw new Refusal({ code: 'readRouteOff' });
-      }
-      this.canaries();
-      await this.logoutGh();
+      await checks.run({ key: 'probeMarker', marker }, () =>
+        this.mustExist(marker, { code: 'probeAllowMissing', marker }),
+      );
+      await checks.run({ key: 'readRoute' }, async () => {
+        if (!isReadRouteOn(await readRouteValues(gitConfig), credentialHelper)) {
+          throw new Refusal({ code: 'readRouteOff' });
+        }
+      });
+      await checks.run({ key: 'canaryPerOwner' }, () => Promise.resolve(this.canaries()));
+      await checks.run({ key: 'ghLogout' }, () => this.logoutGh());
       const found = await shell.run(security, ['find-internet-password', '-s', 'github.com']);
       return { kind: 'ready', isInternetPasswordFound: found.exitCode === 0 };
     } catch (error) {
@@ -128,16 +143,20 @@ export class InstallStepSix {
     try {
       for (const canary of this.canaries()) {
         const slug = `${canary.owner}/${canary.name}`;
-        const attempt = await pushViaGateway(canary);
-        if (!attempt.isPushed) {
-          throw new Refusal({
-            code: 'canaryPushFailed',
-            canary: slug,
-            detail: attempt.output.trim(),
-          });
-        }
+        await this.checks.run({ key: 'canaryPush', canary: slug }, async () => {
+          const attempt = await pushViaGateway(canary);
+          if (!attempt.isPushed) {
+            throw new Refusal({
+              code: 'canaryPushFailed',
+              canary: slug,
+              detail: attempt.output.trim(),
+            });
+          }
+        });
       }
-      await files.writeText(path.join(state, STAGE_SIX), `${now().toISOString()}\n`, MARKER_MODE);
+      await this.checks.run({ key: 'stageMarker', stage: 6 }, () =>
+        files.writeText(path.join(state, STAGE_SIX), `${now().toISOString()}\n`, MARKER_MODE),
+      );
       return { kind: 'done' };
     } catch (error) {
       if (error instanceof Refusal) {

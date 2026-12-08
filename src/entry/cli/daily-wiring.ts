@@ -15,6 +15,7 @@ import { NodePathInspector } from '../../adapter/node-path-inspector.ts';
 import { NodeReleaseStore } from '../../adapter/node-release-store.ts';
 import { ProcessCanaryPush } from '../../adapter/process-canary-push.ts';
 import { ProcessUserGitConfig } from '../../adapter/process-user-git-config.ts';
+import { StreamCheckLog } from '../../adapter/stream-check-log.ts';
 import { CanaryClient } from '../../app/canary-push.ts';
 import { UserShell } from '../../app/canary-user.ts';
 import { Doctor, type CheckResult, type ReadGateResult } from '../../app/doctor.ts';
@@ -32,6 +33,7 @@ import { PRODUCTION_GATEWAY_CONFIG, PRODUCTION_LAYOUT } from '../../domain/insta
 import { isNodeArchitecture, isPinnedArchive, nodeArchive } from '../../domain/node-runtime.ts';
 import { isReadRouteOn } from '../../domain/read-route.ts';
 import { POLICY_DIRECTORY, RELEASE_STATE_FILE } from '../../domain/release.ts';
+import { selectAdminCatalog } from '../../i18n/admin-catalog.ts';
 import type { PushAttempt } from '../../port/canary-push.ts';
 import type { GithubContents } from '../../port/github-contents.ts';
 import type { LocalFiles } from '../../port/local-files.ts';
@@ -40,6 +42,7 @@ import type { ProcessRunner, RunResult } from '../../port/process-runner.ts';
 import type { CliContext } from './context.ts';
 import { readOrEmpty, type DailyPorts } from './daily-ports.ts';
 import { sourceCheckout } from './source-checkout.ts';
+import { formatCheckRecord } from './render-check-rows.ts';
 
 /** probe 与 read-token 带写能力的端口；runner 也跑它们的只读命令（记录器放行只读、记下其余） */
 export interface UserWrites {
@@ -291,6 +294,10 @@ function doctor(context: CliContext, ports: () => DailyPorts): DailyPorts['docto
         const isNotFound = verdict.reason === 'readFailed' && verdict.status === NOT_FOUND;
         return { ok: false, isNotFound, detail: JSON.stringify(verdict) };
       },
+      // 逐项结果实时写到终端：doctor 要碰 GitHub，几项加起来要好几秒
+      checkLog: new StreamCheckLog(context.write, (record) =>
+        formatCheckRecord(selectAdminCatalog(context.language), record),
+      ),
       // 同旧版 "$0" probe deny：同一个 probe 用例
       probeDeny: async (): Promise<CheckResult> => {
         const report = await ports().probe(config, 'deny');

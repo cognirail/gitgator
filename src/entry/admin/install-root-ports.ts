@@ -12,6 +12,7 @@ import { NodeLocalFiles } from '../../adapter/node-local-files.ts';
 import { NodePathInspector } from '../../adapter/node-path-inspector.ts';
 import { NodeProcessRunner } from '../../adapter/node-process-runner.ts';
 import { NodeReleaseStore } from '../../adapter/node-release-store.ts';
+import { StreamCheckLog } from '../../adapter/stream-check-log.ts';
 import { ProcessUserGitConfig } from '../../adapter/process-user-git-config.ts';
 import { CanaryClient } from '../../app/canary-push.ts';
 import { asUserPrefix, invokerHome, UserShell } from '../../app/canary-user.ts';
@@ -23,10 +24,12 @@ import {
   type Invoker,
   type StepPorts,
 } from '../../app/install-root-steps.ts';
+import { formatCheckLine } from '../../domain/check-record.ts';
 import { GATEWAY_ACCOUNT } from '../../domain/gateway-account.ts';
 import { POLICY_DIRECTORY } from '../../domain/release.ts';
 import { selectCatalog } from '../../i18n/catalog.ts';
 import type { PushAttempt } from '../../port/canary-push.ts';
+import type { CheckLog } from '../../port/check-log.ts';
 import type { ProcessRunner } from '../../port/process-runner.ts';
 
 import { fromOutcome, needsRoot, noSuchAccount, type AdminResult } from './admin-main.ts';
@@ -44,6 +47,7 @@ export function productionStepPorts(
   invoker: Invoker,
   runner: ProcessRunner,
   sudoersNote: (user: string) => string,
+  checkLog: CheckLog,
   /** 以你的账号跑命令的前缀：root 侧 sudo -u <你>；install --dry-run 本来就是你，传不经 sudo 的前缀 */
   asUser: readonly string[] = asUserPrefix(invoker.name, invoker.home, layout.entry),
 ): StepPorts {
@@ -83,6 +87,7 @@ export function productionStepPorts(
       `PATH=${gateway.path}`,
     ],
     sudoersNote,
+    checkLog,
   };
 }
 
@@ -110,11 +115,15 @@ export async function runInstallStep(
   const layout = PRODUCTION_INSTALL_LAYOUT;
   const policy = new GatewayPolicy(path.join(layout.entry, POLICY_DIRECTORY), new NodeFileSystem());
   const catalog = selectCatalog(await policy.loadLanguage());
+  // 逐项验证以协议行写 stderr：CLI 解析后按界面语言渲染在转圈上方（root 侧不出人话）
+  const checkLog = new StreamCheckLog((text) => {
+    process.stderr.write(text);
+  }, formatCheckLine);
   const invoker = invokerOf(invokerName, home);
   const step = rootSteps(
     layout,
     invoker,
-    productionStepPorts(layout, invoker, runner, (user) => catalog.sudoersNote(user)),
+    productionStepPorts(layout, invoker, runner, (user) => catalog.sudoersNote(user), checkLog),
   ).get(entry);
   if (step === undefined) {
     throw new Error(`no install step for ${entry}`);

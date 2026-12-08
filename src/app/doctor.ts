@@ -2,6 +2,8 @@
 // 这里只给按固定顺序排好的修复项。要碰真 GitHub 或网关账号的几项（网关自检、只读路由、只读令牌、deny 探测）由调用方注入。
 import path from 'node:path';
 
+import type { CheckSubject } from '../domain/check-record.ts';
+import type { CheckStatus } from '../domain/check-row.ts';
 import {
   isGatewayUnlogged,
   isRoutedRemote,
@@ -15,11 +17,13 @@ import {
 } from '../domain/doctor-check.ts';
 import { linkTarget } from '../domain/install-layout.ts';
 import { redactRemoteUrl } from '../domain/remote-url.ts';
+import type { CheckLog } from '../port/check-log.ts';
 import { FileNotFoundError, type FileSystem } from '../port/file-system.ts';
 import type { LinkReader } from '../port/link-reader.ts';
 import type { PathInspector } from '../port/path-inspector.ts';
 import type { ProcessRunner, RunResult } from '../port/process-runner.ts';
 import type { UserGitConfig } from '../port/user-git-config.ts';
+import { Checks } from './checks.ts';
 import { isLinkOwn, isPushRouteConfigured } from './install-step-seven.ts';
 
 const TIMEOUT_MS = 60_000;
@@ -68,6 +72,8 @@ export interface DoctorDependencies {
   readonly readGate: (owner: string) => Promise<ReadGateResult>;
   /** 旧版 D.7：完整的 deny 探测（真 GitHub） */
   readonly probeDeny: () => Promise<CheckResult>;
+  /** 每项检查结束各记一条（过、提示或没过），给人看的进度 */
+  readonly checkLog: CheckLog;
   readonly now: () => Date;
 }
 
@@ -102,9 +108,31 @@ function lastLine(text: string): string {
 
 export class Doctor {
   private readonly dependencies: DoctorDependencies;
+  private readonly checks: Checks;
 
   constructor(dependencies: DoctorDependencies) {
     this.dependencies = dependencies;
+    this.checks = new Checks(dependencies.checkLog, dependencies.now);
+  }
+
+  /** 跑一项检查并记一条：这期间新增的发现里有 fail 记 fail，只有 warn 记 warn，没有记 ok；subject 可在跑完后才定（带计数） */
+  private async section<T>(
+    findings: Findings,
+    subject: CheckSubject | ((value: T) => CheckSubject),
+    body: () => Promise<T>,
+  ): Promise<T> {
+    const before = findings.list.length;
+    const startedAt = this.checks.startedAt();
+    const value = await body();
+    const added = findings.list.slice(before);
+    let status: CheckStatus = 'ok';
+    if (added.some((finding) => finding.severity === 'fail')) {
+      status = 'fail';
+    } else if (added.length > 0) {
+      status = 'warn';
+    }
+    this.checks.record(typeof subject === 'function' ? subject(value) : subject, status, startedAt);
+    return value;
   }
 
   private execute(command: string, args: readonly string[], cwd = '/'): Promise<RunResult> {
@@ -279,30 +307,36 @@ export class Doctor {
   private async checkReadGates(findings: Findings): Promise<void> {
     const { owners, readGate } = this.dependencies;
     for (const owner of owners) {
-      const gate = await readGate(owner);
-      if (!gate.ok) {
-        findings.fail(
-          'readGate',
-          { owner, error: gate.detail },
-          gate.isNotFound ? 'install5' : undefined,
-        );
-        findings.fixes.add('readToken');
-      } else if (gate.expiryDays !== undefined && gate.expiryDays < READ_RENEW_DAYS) {
-        findings.warn('readTokenExpiring', { owner, date: gate.expiryDate ?? '' }, 'readToken');
-      }
+      await this.section(findings, { key: 'readGate', owner }, async () => {
+        const gate = await readGate(owner);
+        if (!gate.ok) {
+          findings.fail(
+            'readGate',
+            { owner, error: gate.detail },
+            gate.isNotFound ? 'install5' : undefined,
+          );
+          findings.fixes.add('readToken');
+        } else if (gate.expiryDays !== undefined && gate.expiryDays < READ_RENEW_DAYS) {
+          findings.warn('readTokenExpiring', { owner, date: gate.expiryDate ?? '' }, 'readToken');
+        }
+      });
     }
   }
 
   private async checkStageSix(findings: Findings): Promise<void> {
     const { readRouteOk, probeDeny } = this.dependencies;
-    if (!(await readRouteOk())) {
-      findings.fail('readRoute', {}, 'readToken');
-    }
+    await this.section(findings, { key: 'readRoute' }, async () => {
+      if (!(await readRouteOk())) {
+        findings.fail('readRoute', {}, 'readToken');
+      }
+    });
     await this.checkReadGates(findings);
-    const probe = await probeDeny();
-    if (!probe.ok) {
-      findings.fail('probeDeny', { output: probe.detail });
-    }
+    await this.section(findings, { key: 'probeDeny' }, async () => {
+      const probe = await probeDeny();
+      if (!probe.ok) {
+        findings.fail('probeDeny', { output: probe.detail });
+      }
+    });
   }
 
   /**
@@ -329,51 +363,80 @@ export class Doctor {
     repositories: readonly string[],
   ): Promise<number> {
     const { inspector, paths } = this.dependencies;
-    const count = await this.checkRemotes(repositories, findings);
-    const scanRoot = await inspector.status(paths.scanRoot);
-    if (scanRoot?.kind !== 'directory') {
-      findings.fail('scanRoot', { path: paths.scanRoot });
-    }
-    await this.checkLogs(findings);
+    const count = await this.section(
+      findings,
+      (checked: number) => ({ key: 'remoteRoutes', count: checked }),
+      () => this.checkRemotes(repositories, findings),
+    );
+    await this.section(findings, { key: 'scanRoot', path: paths.scanRoot }, async () => {
+      const scanRoot = await inspector.status(paths.scanRoot);
+      if (scanRoot?.kind !== 'directory') {
+        findings.fail('scanRoot', { path: paths.scanRoot });
+      }
+    });
+    await this.section(findings, { key: 'gatewayLog' }, () => this.checkLogs(findings));
     return count;
   }
 
   async run(): Promise<DoctorReport> {
     const { paths, inspector, gitConfig, gatewayCheck } = this.dependencies;
     const findings = new Findings();
-    const gateway = await gatewayCheck();
-    if (!gateway.ok) {
-      findings.fail('gatewayCheck', { output: gateway.detail });
-    }
-    const snapshots = path.join(paths.state, 'repos');
-    const snapshotNames = await inspector.list(snapshots);
-    if (snapshotNames.length > 0) {
-      findings.fail('legacySnapshots', { path: snapshots });
-    }
+    await this.section(findings, { key: 'gatewaySelfCheck' }, async () => {
+      const gateway = await gatewayCheck();
+      if (!gateway.ok) {
+        findings.fail('gatewayCheck', { output: gateway.detail });
+      }
+    });
+    await this.section(findings, { key: 'legacySnapshots' }, async () => {
+      const snapshots = path.join(paths.state, 'repos');
+      const snapshotNames = await inspector.list(snapshots);
+      if (snapshotNames.length > 0) {
+        findings.fail('legacySnapshots', { path: snapshots });
+      }
+    });
     // 旧版安装的固定入口是真目录：PATH 链接要指向的启动器不在里面，先 update 迁移再谈链接
-    const entryStatus = await inspector.status(paths.entry);
-    const isLegacyInstall = entryStatus?.kind === 'directory';
-    if (isLegacyInstall) {
-      findings.fail('legacyInstall', { entry: paths.entry });
-    }
+    const isLegacyInstall = await this.section(findings, { key: 'legacyInstall' }, async () => {
+      const entryStatus = await inspector.status(paths.entry);
+      const isLegacy = entryStatus?.kind === 'directory';
+      if (isLegacy) {
+        findings.fail('legacyInstall', { entry: paths.entry });
+      }
+      return isLegacy;
+    });
     const isSevenDone = await this.isStageDone(7);
-    if (isSevenDone && !(await isPushRouteConfigured(gitConfig))) {
-      findings.fail('pushRoute', {}, 'install7');
+    if (isSevenDone) {
+      await this.section(findings, { key: 'pushRoute' }, async () => {
+        if (!(await isPushRouteConfigured(gitConfig))) {
+          findings.fail('pushRoute', {}, 'install7');
+        }
+      });
     }
     if (isSevenDone && !isLegacyInstall) {
-      await this.checkLinks(findings);
+      await this.section(findings, { key: 'helperLinks' }, () => this.checkLinks(findings));
     }
     if (await this.isStageDone(6)) {
       await this.checkStageSix(findings);
     }
-    const { repositories, errors } = await this.localRepositories();
-    for (const error of errors) {
-      findings.fail('remoteRoute', { error });
-    }
+    const { repositories } = await this.section(
+      findings,
+      (found: { readonly repositories: readonly string[] }) => ({
+        key: 'localRepositories',
+        count: found.repositories.length,
+      }),
+      async () => {
+        const found = await this.localRepositories();
+        for (const error of found.errors) {
+          findings.fail('remoteRoute', { error });
+        }
+        return found;
+      },
+    );
     const remoteCount = isSevenDone
       ? await this.checkStageSeven(findings, repositories)
       : undefined;
-    await this.checkIdentity(repositories, findings);
+    await this.section(findings, { key: 'commitIdentity', count: repositories.length }, () =>
+      this.checkIdentity(repositories, findings),
+    );
     return { findings: findings.list, fixes: orderFixes(findings.fixes), remoteCount };
   }
 }

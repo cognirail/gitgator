@@ -19,6 +19,11 @@ import type {
   UpdateIssue,
 } from '../domain/admin-issue.ts';
 import type { AdminLine } from '../domain/admin-protocol.ts';
+import {
+  PLAIN_CHECK_KEYS,
+  type CheckSubject,
+  type DetailedCheckSubject,
+} from '../domain/check-record.ts';
 import { LANGUAGES } from '../domain/config.ts';
 import type { DoctorCheckId, DoctorFix } from '../domain/doctor-check.ts';
 import type { GhReadIssue } from '../domain/gh-read.ts';
@@ -636,5 +641,52 @@ void test('CLI issues, install prompts and CLI messages render with their values
       catalog.installMessage(INSTALL_MESSAGES['init.passHostsRefused']).includes('git.acme.dev'),
     );
     assert.ok(catalog.cliMessage(CLI_MESSAGES.doctorClean).includes('7'));
+  }
+});
+
+/** 每个带字段的验证项一条：Record 的键穷尽 DetailedCheckSubject，漏一个类型检查就报 */
+const DETAILED_SUBJECTS: {
+  readonly [K in DetailedCheckSubject['key']]: Extract<DetailedCheckSubject, { key: K }>;
+} = {
+  previousStage: { key: 'previousStage', stage: 6 },
+  stageMarker: { key: 'stageMarker', stage: 7 },
+  canaryPush: { key: 'canaryPush', canary: 'halo/canary-x' },
+  gateSecretBlocked: { key: 'gateSecretBlocked', canary: 'halo/canary-x' },
+  invokerName: { key: 'invokerName', user: 'someone' },
+  entryInstalled: { key: 'entryInstalled', entry: '/usr/local/libexec/gitgator' },
+  gatewayHome: { key: 'gatewayHome', home: '/Users/gitgator' },
+  sudoers: { key: 'sudoers', file: '/etc/sudoers.d/gitgator' },
+  logDirectory: { key: 'logDirectory', path: '/var/log/gitgator' },
+  userConfig: { key: 'userConfig', file: '/Users/x/.config/gitgator/config' },
+  gateWorkflowPushed: { key: 'gateWorkflowPushed', canary: 'halo/canary-x' },
+  probeMarker: { key: 'probeMarker', marker: '/Users/x/.gitgator-probe-deny' },
+  gitconfigBackup: { key: 'gitconfigBackup', file: '/Users/x/.gitconfig' },
+  gateClone: { key: 'gateClone', canary: 'halo/canary-x' },
+  gatePush: { key: 'gatePush', canary: 'halo/canary-x' },
+  readGate: { key: 'readGate', owner: 'acme-x' },
+  localRepositories: { key: 'localRepositories', count: 41 },
+  remoteRoutes: { key: 'remoteRoutes', count: 86 },
+  scanRoot: { key: 'scanRoot', path: '/Users/x/code' },
+  commitIdentity: { key: 'commitIdentity', count: 39 },
+};
+
+void test('逐项验证记录：每种语言每一项都有文案、字段写进去；耗时满 1 秒才带上', () => {
+  const subjects: readonly CheckSubject[] = [
+    ...PLAIN_CHECK_KEYS.map((key) => ({ key })),
+    ...Object.values(DETAILED_SUBJECTS),
+  ];
+  for (const language of LANGUAGES) {
+    const catalog = selectAdminCatalog(language);
+    for (const subject of subjects) {
+      const quick = catalog.checkRecord({ ...subject, status: 'ok', elapsedMs: 999 });
+      assert.ok(quick.length > 0, `${language} ${subject.key}`);
+      for (const [field, value] of Object.entries(subject)) {
+        if (field !== 'key') {
+          assert.ok(quick.includes(String(value)), `${language} ${subject.key} ${field}`);
+        }
+      }
+      const slow = catalog.checkRecord({ ...subject, status: 'fail', elapsedMs: 12_345 });
+      assert.ok(slow.startsWith(quick) && slow.includes('12.3'), `${language} ${subject.key}`);
+    }
   }
 });

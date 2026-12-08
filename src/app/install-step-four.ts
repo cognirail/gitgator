@@ -14,10 +14,13 @@ import {
 import type { StepFourIssue } from '../domain/admin-issue.ts';
 import { isOwnSudoers, isSudoersUsername, renderSudoers } from '../domain/sudoers.ts';
 import type { AccountDirectory } from '../port/account-directory.ts';
+import type { CheckLog } from '../port/check-log.ts';
 import { FileNotFoundError, type FileSystem } from '../port/file-system.ts';
 import type { PathInspector } from '../port/path-inspector.ts';
 import type { ProcessRunner } from '../port/process-runner.ts';
 import type { ReleaseStore } from '../port/release-store.ts';
+
+import { Checks } from './checks.ts';
 
 const READ_KEYS = ['RealName', 'NFSHomeDirectory', 'UserShell', 'UniqueID', 'IsHidden'] as const;
 const PRIVATE_DIRECTORY = 0o700;
@@ -58,6 +61,8 @@ export interface StepFourDependencies {
   readonly asGateway: readonly string[];
   /** sudoers 首行标记后的说明（已按语言渲染） */
   readonly sudoersNote: (user: string) => string;
+  /** 每项验证结束各记一条（给人看的进度） */
+  readonly checkLog: CheckLog;
   readonly now: () => Date;
 }
 
@@ -72,9 +77,11 @@ class Refusal extends Error {
 
 export class InstallStepFour {
   private readonly dependencies: StepFourDependencies;
+  private readonly checks: Checks;
 
   constructor(dependencies: StepFourDependencies) {
     this.dependencies = dependencies;
+    this.checks = new Checks(dependencies.checkLog, dependencies.now);
   }
 
   private async readAccount(): Promise<AccountRecord | undefined> {
@@ -205,24 +212,38 @@ export class InstallStepFour {
 
   async run(invoker: string): Promise<StepFourOutcome> {
     const { inspector, store, paths, now } = this.dependencies;
+    const { checks } = this;
     try {
-      if (!isSudoersUsername(invoker)) {
-        throw new Refusal({ code: 'badInvoker', user: invoker });
-      }
-      if ((await inspector.realPath(path.join(paths.entry, 'gitgator-serve'))) === undefined) {
-        throw new Refusal({ code: 'entryMissing', entry: paths.entry });
-      }
-      const { uniqueId, isAccountCreated } = await this.ensureAccount();
-      await this.checkHome(uniqueId);
-      await this.writeSudoers(invoker);
-      await this.configureCredentialHelper();
-      await this.prepareLogDirectory(uniqueId);
-      await store.makeDirectory(paths.state, SHARED_DIRECTORY);
-      await store.writeFile(
-        path.join(paths.state, STAGE_MARKER),
-        `${now().toISOString()}\n`,
-        MARKER_MODE,
+      await checks.run({ key: 'invokerName', user: invoker }, () => {
+        if (!isSudoersUsername(invoker)) {
+          throw new Refusal({ code: 'badInvoker', user: invoker });
+        }
+        return Promise.resolve();
+      });
+      await checks.run({ key: 'entryInstalled', entry: paths.entry }, async () => {
+        if ((await inspector.realPath(path.join(paths.entry, 'gitgator-serve'))) === undefined) {
+          throw new Refusal({ code: 'entryMissing', entry: paths.entry });
+        }
+      });
+      const { uniqueId, isAccountCreated } = await checks.run({ key: 'gatewayAccount' }, () =>
+        this.ensureAccount(),
       );
+      await checks.run({ key: 'gatewayHome', home: paths.home }, () => this.checkHome(uniqueId));
+      await checks.run({ key: 'sudoers', file: paths.sudoersFile }, () =>
+        this.writeSudoers(invoker),
+      );
+      await checks.run({ key: 'credentialHelper' }, () => this.configureCredentialHelper());
+      await checks.run({ key: 'logDirectory', path: paths.logDirectory }, () =>
+        this.prepareLogDirectory(uniqueId),
+      );
+      await checks.run({ key: 'stageMarker', stage: 4 }, async () => {
+        await store.makeDirectory(paths.state, SHARED_DIRECTORY);
+        await store.writeFile(
+          path.join(paths.state, STAGE_MARKER),
+          `${now().toISOString()}\n`,
+          MARKER_MODE,
+        );
+      });
       return { kind: 'done', isAccountCreated, uniqueId };
     } catch (error) {
       if (error instanceof Refusal) {

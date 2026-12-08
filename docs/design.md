@@ -84,6 +84,7 @@ CLI 随后只展示提交与说明首行，问你是否激活：diff 动辄上�
 - 终端反馈不拆 sudo：`sudo -k <命令>` 不写凭据缓存，拆成 `-v` + `-n` 会在终端留下几分钟可无密提权的缓存。入口一启动（`runAdmin`）就往 stderr 写一行 `ADMIN_STARTED_MARK`，CLI 看到它才知道 sudo 已验过、开始转圈；退出时还没看到 → `RootAuthenticationError`（sudo 没验过或入口没能启动）。要新密码前先打一行提示（`src/entry/cli/feedback-root-runner.ts`）。启动行只用于显示，伪造它最多让转圈提前出现。
 - 秘密（令牌）只经 stdin 交给 root，不进参数与环境。
 - stdout 至多收 1 MB，按 admin 协议解析；stderr 按行收回、去掉启动行后写在转圈动画上方（sudo 的密码提示走 /dev/tty，不经 stderr）。
+- 逐项验证记录：第 4–7 步每项验证结束（过或没过）往 stderr 写一行 `gitgator-admin-check <JSON>`（`src/domain/check-record.ts`，项与字段的类型来自同一张表）；CLI 解析后按界面语言渲染成 ✓ / ✗ 一行，写在转圈上方（`src/entry/cli/feedback-root-runner.ts`）。解析不了的行（版本不一致、坏行）照普通文字显示。doctor 在你的账号里跑，同一份记录直接渲染到终端；`install --dry-run` 不输出这些记录，因为写只记不做，过没过判不了。
 
 ## 5. admin 协议
 

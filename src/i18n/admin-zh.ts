@@ -20,6 +20,14 @@ import type {
   TokenIssue,
   UpdateIssue,
 } from '../domain/admin-issue.ts';
+import {
+  isPlainSubject,
+  shownSeconds,
+  type CheckRecord,
+  type CheckSubject,
+  type DetailedCheckSubject,
+  type PlainCheckKey,
+} from '../domain/check-record.ts';
 import type { DoctorFinding, DoctorFix } from '../domain/doctor-check.ts';
 import type { GhReadIssue } from '../domain/gh-read.ts';
 import type { UninstallReportRow } from '../domain/uninstall-plan.ts';
@@ -138,6 +146,93 @@ function probeOutcome(result: ProbeChannelResult): string {
       return `${result.owner} ${channel}：API 限流，没判出来`;
     }
   }
+}
+
+function detailedSubject(subject: DetailedCheckSubject): string {
+  switch (subject.key) {
+    case 'previousStage': {
+      return `第 ${String(subject.stage)} 步已完成`;
+    }
+    case 'stageMarker': {
+      return `写第 ${String(subject.stage)} 步完成标记`;
+    }
+    case 'canaryPush': {
+      return `经网关推送 canary ${subject.canary}`;
+    }
+    case 'gateSecretBlocked': {
+      return `闸门：含密钥的推送被网关扫描器拦下（${subject.canary}）`;
+    }
+    case 'invokerName': {
+      return `账号短名 ${subject.user} 可写进 sudoers`;
+    }
+    case 'entryInstalled': {
+      return `固定入口已就位：${subject.entry}`;
+    }
+    case 'gatewayHome': {
+      return `网关账号家目录归属正确：${subject.home}`;
+    }
+    case 'sudoers': {
+      return `sudoers 规则写入并通过 visudo 校验：${subject.file}`;
+    }
+    case 'logDirectory': {
+      return `推送日志目录就绪：${subject.path}`;
+    }
+    case 'userConfig': {
+      return `配置可读且有效：${subject.file}`;
+    }
+    case 'gateWorkflowPushed': {
+      return `闸门：workflow 文件能推上去（写令牌带 workflow 权限，${subject.canary}）`;
+    }
+    case 'probeMarker': {
+      return `探测标记存在：${subject.marker}`;
+    }
+    case 'gitconfigBackup': {
+      return `备份 gitconfig（只首次）：${subject.file}`;
+    }
+    case 'gateClone': {
+      return `闸门：全新克隆 canary ${subject.canary}`;
+    }
+    case 'gatePush': {
+      return `闸门：全新克隆不加参数的正常推送经网关成功（${subject.canary}）`;
+    }
+    case 'readGate': {
+      return `只读令牌能读 ${subject.owner} 的 canary`;
+    }
+    case 'localRepositories': {
+      return `扫描本地仓：找到 ${String(subject.count)} 个`;
+    }
+    case 'remoteRoutes': {
+      return `推送目的地都经网关：核了 ${String(subject.count)} 条`;
+    }
+    case 'scanRoot': {
+      return `扫描根目录存在：${subject.path}`;
+    }
+    case 'commitIdentity': {
+      return `有 GitHub remote 的仓提交身份等于网关身份：核了 ${String(subject.count)} 个仓`;
+    }
+  }
+}
+
+const PLAIN_SUBJECTS: Readonly<Record<PlainCheckKey, string>> = {
+  gatewayAccount: '网关账号 gitgator 就绪',
+  credentialHelper: '网关账号的 git 凭据助手已配置',
+  writeToken: '写令牌已登记并可用',
+  canaries: '各 owner 的 canary 仓就绪',
+  readRoute: '全局只读路由已开',
+  canaryPerOwner: '每个 owner 都配了 canary',
+  ghLogout: '退出 gh 登录（尽力而为）',
+  loginCanary: '配置里有 login 名下的 canary',
+  helperLinks: 'PATH 上的命令链接就绪',
+  pushRoute: '全局 pushInsteadOf 四条齐全（读回核对）',
+  gatewaySelfCheck: '网关自检',
+  legacyInstall: '固定入口不是旧版安装',
+  legacySnapshots: '没有旧版 add 接入的仓',
+  probeDeny: 'deny 探测：直连 GitHub 的写被拒',
+  gatewayLog: '近 7 天的推送都有网关日志',
+};
+
+function checkSubject(subject: CheckSubject): string {
+  return isPlainSubject(subject) ? PLAIN_SUBJECTS[subject.key] : detailedSubject(subject);
 }
 
 function detail(finding: DoctorFinding, key: string): string {
@@ -731,6 +826,13 @@ export const ADMIN_ZH: AdminTexts = {
         );
       }
     }
+  },
+
+  checkRecord(record: CheckRecord): string {
+    const seconds = shownSeconds(record);
+    return seconds === undefined
+      ? checkSubject(record)
+      : `${checkSubject(record)}（${seconds} 秒）`;
   },
 
   doctorFinding(finding: DoctorFinding): string {

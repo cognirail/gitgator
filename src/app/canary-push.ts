@@ -136,8 +136,11 @@ export class CanaryClient {
     );
   }
 
-  /** 闸门用例：负例与正例各用一个独立临时仓（被拒的提交还留在本地历史里）；返回 undefined = 通过 */
-  async gateCases(canary: GithubRepository, identity: Identity): Promise<GateIssue | undefined> {
+  /**
+   * 闸门负例：推形似 AWS key 的文件必须被网关扫描器拦下；返回 undefined = 通过。
+   * 负例与正例各用一个独立临时仓（被拒的提交还留在本地历史里）
+   */
+  async gateSecret(canary: GithubRepository, identity: Identity): Promise<GateIssue | undefined> {
     const name = `${canary.owner}/${canary.name}`;
     const secret = await this.inWorkspace(identity, (directory) =>
       this.probe(directory, canary, GATE_SECRET_FILE, gateSecretContent()),
@@ -145,14 +148,22 @@ export class CanaryClient {
     if (secret.isPushed) {
       return { code: 'gateSecretPassed', canary: name };
     }
-    if (!isScanHit(secret.output)) {
-      return { code: 'gateSecretNotScanned', canary: name, output: secret.output.slice(0, 500) };
-    }
+    return isScanHit(secret.output)
+      ? undefined
+      : { code: 'gateSecretNotScanned', canary: name, output: secret.output.slice(0, 500) };
+  }
+
+  /** 闸门正例：推 workflow 文件必须成功（写令牌带 workflow scope）；返回 undefined = 通过 */
+  async gateWorkflow(canary: GithubRepository, identity: Identity): Promise<GateIssue | undefined> {
     const workflow = await this.inWorkspace(identity, (directory) =>
       this.probe(directory, canary, GATE_WORKFLOW_FILE, 'on: workflow_dispatch\n'),
     );
     return workflow.isPushed
       ? undefined
-      : { code: 'gateWorkflowFailed', canary: name, output: workflow.output.slice(0, 500) };
+      : {
+          code: 'gateWorkflowFailed',
+          canary: `${canary.owner}/${canary.name}`,
+          output: workflow.output.slice(0, 500),
+        };
   }
 }

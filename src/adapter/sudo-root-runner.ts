@@ -5,7 +5,8 @@
 // 判据同 release-activate 的 switchEntry）时，只有 activate 用本仓与当前 node（首装信任根：你在自己的
 // checkout 上跑 sudo），其余 root 命令 → RootEntryNotInstalledError；入口是链接但 runtime 或入口文件缺了
 // → RootEntryBrokenError，不退回本仓。
-// 秘密只经 stdin；stdout 收齐后按 admin 协议解析（恰好一行 JSON）；stderr 按行转给 onStderr（root 侧进度给人看）。
+// 秘密只经 stdin；stdout 收齐后按 admin 协议解析（恰好一行 JSON）；stderr 按行转给 onStderr（root 侧进度给人看），
+// 其中的逐项验证记录行解析后转给 onCheck。
 // sudo 为 undefined 时直接跑 /usr/bin/env -i（测试用，不提权）。
 import { spawn } from 'node:child_process';
 import path from 'node:path';
@@ -16,6 +17,7 @@ import {
   parseAdminLine,
   type AdminLine,
 } from '../domain/admin-protocol.ts';
+import { parseCheckLine, type CheckRecord } from '../domain/check-record.ts';
 import { RUNTIME_NODE } from '../domain/release.ts';
 import type { PathInspector } from '../port/path-inspector.ts';
 import { ProcessStartError } from '../port/process-runner.ts';
@@ -101,6 +103,7 @@ export class SudoRootRunner implements RootRunner {
           }
         },
         onStderr: request.onStderr ?? writeStderr,
+        onCheck: request.onCheck,
       },
     );
     // 入口跑过就一定有启动行或协议行（还没带启动行的已装版本也有协议行）；两者都没有才是 sudo 没放行
@@ -113,7 +116,11 @@ export class SudoRootRunner implements RootRunner {
   async forget(): Promise<void> {
     const { sudo } = this.options;
     if (sudo !== undefined) {
-      await spawnCollecting(sudo, ['-k'], '', { onStarted: ignore, onStderr: writeStderr });
+      await spawnCollecting(sudo, ['-k'], '', {
+        onStarted: ignore,
+        onStderr: writeStderr,
+        onCheck: undefined,
+      });
     }
   }
 }
@@ -131,6 +138,8 @@ interface StderrSink {
   /** stderr 里出现入口的启动行时调一次；这一行不转给 onStderr */
   readonly onStarted: () => void;
   readonly onStderr: (text: string) => void;
+  /** 逐项验证记录行；undefined 时那一行照普通文字转给 onStderr */
+  readonly onCheck: ((record: CheckRecord) => void) | undefined;
 }
 
 /**
@@ -155,17 +164,26 @@ function spawnCollecting(
       pending = isEnd ? '' : (lines.pop() ?? '');
       const shown: string[] = [];
       const complete = isEnd ? lines.filter((each) => each !== '') : lines;
+      const flushShown = (): void => {
+        if (shown.length > 0) {
+          sink.onStderr(`${shown.join('\n')}\n`);
+          shown.length = 0;
+        }
+      };
       for (const line of complete) {
+        const record = sink.onCheck === undefined ? undefined : parseCheckLine(line);
         if (!isStarted && line === ADMIN_STARTED_MARK) {
           isStarted = true;
           sink.onStarted();
-        } else {
+        } else if (record === undefined) {
           shown.push(line);
+        } else {
+          // 保持先后：之前的文字先出去，再报这一项
+          flushShown();
+          sink.onCheck?.(record);
         }
       }
-      if (shown.length > 0) {
-        sink.onStderr(`${shown.join('\n')}\n`);
-      }
+      flushShown();
     };
     child.stderr.setEncoding('utf8');
     child.stderr.on('data', (chunk: string) => {

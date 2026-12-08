@@ -3,6 +3,7 @@
 // 入口是链接但部件缺失 → 抛 RootEntryBrokenError，不退回本仓（不存在或旧版真目录才用本仓）。令牌等秘密只经 stdin，不进 argv / env。
 
 import type { AdminLine } from '../domain/admin-protocol.ts';
+import type { CheckRecord } from '../domain/check-record.ts';
 
 export interface RootRun {
   /** src/entry/admin/ 下的文件名，如 'rotate.ts' */
@@ -15,6 +16,8 @@ export interface RootRun {
   readonly onAuthenticated?: () => void;
   /** root 侧 stderr（进度、sudo 的报错）；不给就写到本进程 stderr */
   readonly onStderr?: (text: string) => void;
+  /** root 侧每项验证的记录（stderr 里的记录行解析出来的）；不给就把那一行当普通 stderr 文字 */
+  readonly onCheck?: (record: CheckRecord) => void;
 }
 
 export interface RootRunner {

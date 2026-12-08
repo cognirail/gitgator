@@ -13,6 +13,7 @@ import { GATEWAY_ACCOUNT } from '../domain/gateway-account.ts';
 import type { PathInspector, PathStatus } from '../port/path-inspector.ts';
 import { GIT } from '../testing/git-fixture.ts';
 import { MemoryAccountDirectory } from '../testing/memory-account-directory.ts';
+import { MemoryCheckLog } from '../testing/memory-check-log.ts';
 
 import { InstallStepFour, type StepFourPaths } from './install-step-four.ts';
 
@@ -57,6 +58,7 @@ interface World {
   readonly accounts: MemoryAccountDirectory;
   readonly inspector: GatewayOwnedHome;
   readonly step: InstallStepFour;
+  readonly checkLog: MemoryCheckLog;
 }
 
 function world(used: Iterable<number> = []): World {
@@ -77,6 +79,7 @@ function world(used: Iterable<number> = []): World {
   mkdirSync(path.dirname(paths.home));
   const accounts = new MemoryAccountDirectory(used);
   const inspector = new GatewayOwnedHome(paths.home);
+  const checkLog = new MemoryCheckLog();
   const step = new InstallStepFour({
     paths,
     accounts,
@@ -86,9 +89,10 @@ function world(used: Iterable<number> = []): World {
     runner: new NodeProcessRunner(),
     asGateway: ['/usr/bin/env', '-i', `HOME=${paths.home}`, `PATH=${paths.gitPath}`],
     sudoersNote: (user): string => `${user} 只能免密调用网关`,
+    checkLog,
     now: (): Date => new Date('2026-12-07T00:00:00Z'),
   });
-  return { paths, accounts, inspector, step };
+  return { paths, accounts, inspector, step, checkLog };
 }
 
 void test('首装：建账号（读回核对每个属性）、家目录 700、sudoers、credential helper、日志目录、完成标记', async () => {
@@ -96,6 +100,16 @@ void test('首装：建账号（读回核对每个属性）、家目录 700、su
   w.inspector.uid = 401;
   const outcome = await w.step.run('mac');
   assert.deepEqual(outcome, { kind: 'done', isAccountCreated: true, uniqueId: 401 });
+  assert.deepEqual(w.checkLog.lines(), [
+    'ok invokerName',
+    'ok entryInstalled',
+    'ok gatewayAccount',
+    'ok gatewayHome',
+    'ok sudoers',
+    'ok credentialHelper',
+    'ok logDirectory',
+    'ok stageMarker',
+  ]);
   const record = w.accounts.accounts.get(GATEWAY_ACCOUNT.name);
   assert.ok(record !== undefined);
   assert.equal(record.get('UniqueID'), '401');

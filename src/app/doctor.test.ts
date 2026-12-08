@@ -21,6 +21,7 @@ import { NodeProcessRunner } from '../adapter/node-process-runner.ts';
 import { ProcessUserGitConfig } from '../adapter/process-user-git-config.ts';
 import { localTimestamp } from '../domain/doctor-check.ts';
 import { GIT } from '../testing/git-fixture.ts';
+import { MemoryCheckLog } from '../testing/memory-check-log.ts';
 
 import {
   Doctor,
@@ -54,6 +55,7 @@ interface World {
   readonly home: string;
   readonly scan: string;
   readonly dependencies: DoctorDependencies;
+  readonly checkLog: MemoryCheckLog;
   repository(name: string, url: string, pushUrl?: string): string;
 }
 
@@ -95,6 +97,7 @@ function world(overrides: Partial<DoctorDependencies> = {}): World {
   );
   const env = { PATH: '/usr/bin:/bin', HOME: home, GIT_CONFIG_NOSYSTEM: '1' };
   const runner = new NodeProcessRunner();
+  const checkLog = new MemoryCheckLog();
   const dependencies: DoctorDependencies = {
     paths: {
       entry,
@@ -123,6 +126,7 @@ function world(overrides: Partial<DoctorDependencies> = {}): World {
     readRouteOk: () => Promise.resolve(true),
     readGate: (): Promise<ReadGateResult> => Promise.resolve({ ok: true, expiryDays: 90 }),
     probeDeny: passed,
+    checkLog,
     now: () => NOW,
     ...overrides,
   };
@@ -131,6 +135,7 @@ function world(overrides: Partial<DoctorDependencies> = {}): World {
     home,
     scan,
     dependencies,
+    checkLog,
     repository(name: string, url: string, pushUrl?: string): string {
       const repository = path.join(scan, name);
       execFileSync(GIT, ['init', '-q', repository], { env });
@@ -150,6 +155,30 @@ void test('全部正常：没有发现，数到一条推送目的地', async () 
   w.repository('a', 'https://github.com/halo/a.git');
   const report = await new Doctor(w.dependencies).run();
   assert.deepEqual(report, { findings: [], fixes: [], remoteCount: 1 });
+  // 每项检查都记一条，过了也记
+  assert.deepEqual(w.checkLog.lines(), [
+    'ok gatewaySelfCheck',
+    'ok legacySnapshots',
+    'ok legacyInstall',
+    'ok pushRoute',
+    'ok helperLinks',
+    'ok readRoute',
+    'ok readGate',
+    'ok probeDeny',
+    'ok localRepositories',
+    'ok remoteRoutes',
+    'ok scanRoot',
+    'ok gatewayLog',
+    'ok commitIdentity',
+  ]);
+  assert.deepEqual(
+    w.checkLog.records.flatMap((entry) => ('count' in entry ? [[entry.key, entry.count]] : [])),
+    [
+      ['localRepositories', 1],
+      ['remoteRoutes', 1],
+      ['commitIdentity', 1],
+    ],
+  );
 });
 
 void test('显式 pushurl 绕过改写、身份不符：两条失败；本地路径的 remote 不算', async () => {
@@ -170,6 +199,11 @@ void test('显式 pushurl 绕过改写、身份不符：两条失败；本地路
     ],
   );
   assert.equal(report.remoteCount, 2);
+  const failed = w.checkLog.records.filter((entry) => entry.status === 'fail');
+  assert.deepEqual(failed, [
+    { key: 'remoteRoutes', count: 2, status: 'fail', elapsedMs: 0 },
+    { key: 'commitIdentity', count: 2, status: 'fail', elapsedMs: 0 },
+  ]);
 });
 
 void test('修复项去重并按 install7 → install5 → readToken 排；快到期只提示', async () => {
@@ -206,6 +240,10 @@ void test('第 7 步没做完：不查改写、helper、推送目的地与日志
   }
   const report = await new Doctor(w.dependencies).run();
   assert.deepEqual(report, { findings: [], fixes: [], remoteCount: undefined });
+  const keys = w.checkLog.records.map((entry) => entry.key);
+  for (const skipped of ['pushRoute', 'helperLinks', 'remoteRoutes', 'scanRoot', 'gatewayLog']) {
+    assert.equal(keys.includes(skipped as (typeof keys)[number]), false, skipped);
+  }
 });
 
 void test('PATH 链接逐个查：缺的给 install7，指别处或普通文件的不给自动修复', async () => {

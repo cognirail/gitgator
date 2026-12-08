@@ -25,6 +25,7 @@ import { startFakeGithubApi } from '../testing/fake-github-api.ts';
 import { fakeClassicToken } from '../testing/fake-tokens.ts';
 import { GIT } from '../testing/git-fixture.ts';
 import { RecordingProcessRunner } from '../testing/recording-process-runner.ts';
+import { MemoryCheckLog } from '../testing/memory-check-log.ts';
 
 import { writeCanaryState } from './canary-state.ts';
 import { InstallStepFive } from './install-step-five.ts';
@@ -88,6 +89,7 @@ async function installedWorld(
     accountFor: accountsAt(where.apiBase),
     lookupWith: (header): FetchGithubApi =>
       new FetchGithubApi(where.apiBase, header, new NodeFileSystem(), fetch),
+    checkLog: new MemoryCheckLog(),
     now: (): Date => new Date(),
   }).run(OLD_TOKEN);
   assert.equal(outcome.kind, 'done', JSON.stringify(outcome));
