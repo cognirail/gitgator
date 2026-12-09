@@ -2,6 +2,7 @@
 # 走 npm trusted publishing（OIDC，无长期令牌；公开仓自动带 provenance）。npmjs.com 上登记的 workflow 文件名必须是 release.yml。
 # package.json 还是 private 或没写 version 时整条跳过：首发前 push 不会误发。
 # npm 上每个版本在 GitHub 上都有一个 vX.Y.Z release，指向该版本发布时的提交（npm 元数据的 gitHead）；缺的就补。
+# GITHUB_TOKEN 只能给分支最新提交建 tag：刚发的版本由这里建 tag；补旧版本先经网关推 tag，这里只在已有 tag 上建 release。
 name: release
 
 on:
@@ -106,6 +107,14 @@ jobs:
               echo "gitgator@$version gitHead is not a commit sha: skip"
               continue
             fi
-            gh release create "$tag" --target "$commit" --title "$tag" --generate-notes \
-              --notes "npm: https://www.npmjs.com/package/gitgator/v/$version"
+            notes="npm: https://www.npmjs.com/package/gitgator/v/$version"
+            if tagged=$(gh api "repos/$GH_REPO/commits/refs/tags/$tag" --jq .sha 2>/dev/null); then
+              if [ "$tagged" != "$commit" ]; then
+                echo "$tag points to $tagged, npm gitHead is $commit"
+                exit 1
+              fi
+              gh release create "$tag" --verify-tag --title "$tag" --generate-notes --notes "$notes"
+            else
+              gh release create "$tag" --target "$commit" --title "$tag" --generate-notes --notes "$notes"
+            fi
           done

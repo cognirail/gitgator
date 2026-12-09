@@ -6,7 +6,10 @@
 
 [English](README.md) · 中文
 
-[![npm](https://img.shields.io/npm/v/gitgator?logo=npm&color=cb3837)](https://www.npmjs.com/package/gitgator)
+[![npm version](https://img.shields.io/npm/v/gitgator?logo=npm&color=cb3837)](https://www.npmjs.com/package/gitgator)
+[![npm downloads](https://img.shields.io/npm/dm/gitgator?color=cb3837)](https://www.npmjs.com/package/gitgator)
+[![node](https://img.shields.io/node/v/gitgator)](https://www.npmjs.com/package/gitgator)
+[![license](https://img.shields.io/npm/l/gitgator)](LICENSE)
 
 **不让密钥和内部名字流到 GitHub，哪怕推送来自以你身份运行的 AI agent。**
 

@@ -6,7 +6,10 @@
 
 English · [中文](README.zh-CN.md)
 
-[![npm](https://img.shields.io/npm/v/gitgator?logo=npm&color=cb3837)](https://www.npmjs.com/package/gitgator)
+[![npm version](https://img.shields.io/npm/v/gitgator?logo=npm&color=cb3837)](https://www.npmjs.com/package/gitgator)
+[![npm downloads](https://img.shields.io/npm/dm/gitgator?color=cb3837)](https://www.npmjs.com/package/gitgator)
+[![node](https://img.shields.io/node/v/gitgator)](https://www.npmjs.com/package/gitgator)
+[![license](https://img.shields.io/npm/l/gitgator)](LICENSE)
 
 **Keep secrets and internal names out of GitHub, even when the push comes from an AI agent running as you.**
 
