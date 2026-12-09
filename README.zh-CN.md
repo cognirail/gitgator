@@ -6,6 +6,8 @@
 
 [English](README.md) · 中文
 
+[![npm](https://img.shields.io/npm/v/gitgator?logo=npm&color=cb3837)](https://www.npmjs.com/package/gitgator)
+
 **不让密钥和内部名字流到 GitHub，哪怕推送来自以你身份运行的 AI agent。**
 
 macOS 上你自己的账号绕不过去的推送网关。

@@ -1,17 +1,16 @@
 # 发布到 npm：只有 package.json 的 version 变了（registry 上还没有这一版）才发。
 # 走 npm trusted publishing（OIDC，无长期令牌；公开仓自动带 provenance）。npmjs.com 上登记的 workflow 文件名必须是 release.yml。
 # package.json 还是 private 或没写 version 时整条跳过：首发前 push 不会误发。
+# npm 上每个版本在 GitHub 上都有一个 vX.Y.Z release，指向该版本发布时的提交（npm 元数据的 gitHead）；缺的就补。
 name: release
 
 on:
   push:
     branches: [main]
-    paths: [package.json]
+    paths: [package.json, .github/workflows/release.yml]
   workflow_dispatch:
 
-permissions:
-  contents: read
-  id-token: write
+permissions: {}
 
 concurrency:
   group: release
@@ -21,6 +20,11 @@ jobs:
   publish:
     # 网关只支持 macOS，测试也在 macOS 上跑
     runs-on: macos-latest
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      listed: ${{ steps.decide.outputs.listed }}
     steps:
       - uses: actions/checkout@v6
 
@@ -44,6 +48,7 @@ jobs:
             if [ "$published" = "$version" ]; then
               echo "gitgator@$version already on npm: skip"
               echo "publish=false" >> "$GITHUB_OUTPUT"
+              echo "listed=true" >> "$GITHUB_OUTPUT"
               exit 0
             fi
           elif ! grep -q E404 view.err; then
@@ -52,6 +57,7 @@ jobs:
           fi
           echo "publish gitgator@$version"
           echo "publish=true" >> "$GITHUB_OUTPUT"
+          echo "listed=true" >> "$GITHUB_OUTPUT"
 
       - name: Check
         if: steps.decide.outputs.publish == 'true'
@@ -76,3 +82,30 @@ jobs:
             require('node:fs').writeFileSync('release.json', JSON.stringify(info) + '\n');
           "
           npm publish
+
+  github-release:
+    # 只拿写 release 的权限，不装依赖、不跑项目代码
+    needs: publish
+    if: needs.publish.outputs.listed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Create missing releases
+        run: |
+          for version in $(npm view gitgator versions --json | jq -r '[.] | flatten | .[] | select(test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))'); do
+            tag="v$version"
+            if gh release view "$tag" > /dev/null 2>&1; then
+              continue
+            fi
+            commit=$(npm view "gitgator@$version" gitHead)
+            if ! printf '%s' "$commit" | grep -Eqx '[0-9a-f]{40}'; then
+              echo "gitgator@$version gitHead is not a commit sha: skip"
+              continue
+            fi
+            gh release create "$tag" --target "$commit" --title "$tag" --generate-notes \
+              --notes "npm: https://www.npmjs.com/package/gitgator/v/$version"
+          done

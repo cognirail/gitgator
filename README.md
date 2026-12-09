@@ -6,6 +6,8 @@
 
 English · [中文](README.zh-CN.md)
 
+[![npm](https://img.shields.io/npm/v/gitgator?logo=npm&color=cb3837)](https://www.npmjs.com/package/gitgator)
+
 **Keep secrets and internal names out of GitHub, even when the push comes from an AI agent running as you.**
 
 A push gateway for macOS that your own account cannot bypass.
