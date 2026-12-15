@@ -1,16 +1,14 @@
-// 推送分流判据：github.com → 网关；放行名单命中 → 原样推送；其余 → 拒绝。真推送与自检共用这一份。
-import {
-  GITHUB_HOST,
-  isSameOwner,
-  parseGithubRepository,
-  type GithubRepository,
-} from './github.ts';
+// 推送分流判据：github.com 与 gitlab_hosts → 网关；放行名单命中 → 原样推送；其余 → 拒绝。真推送与自检共用这一份。
+import { parseGitlabProject } from './gitlab.ts';
+import { GITHUB_HOST, isSameOwner, parseGithubRepository } from './github.ts';
 import { isHostMatch } from './host-pattern.ts';
 import { parseRemoteUrl, redactRemoteUrl, type RemoteUrl } from './remote-url.ts';
 
 export interface RoutingPolicy {
   readonly owners: readonly string[];
   readonly passHosts: readonly string[];
+  /** 经网关写的 GitLab 主机：先于放行名单判，同一主机不会被原样放行 */
+  readonly gitlabHosts: readonly string[];
   /** 仓里同时有这些主机的 remote 时拒推 GitHub（防手滑） */
   readonly refuseRemoteHosts: readonly string[];
 }
@@ -18,6 +16,7 @@ export interface RoutingPolicy {
 export type RefuseReason =
   | { readonly code: 'unparseable'; readonly url: string }
   | { readonly code: 'invalidGithubPath'; readonly url: string }
+  | { readonly code: 'invalidGitlabPath'; readonly url: string }
   | { readonly code: 'siblingRemoteRefused'; readonly host: string; readonly remote: string }
   | { readonly code: 'ownerNotAllowed'; readonly owner: string }
   | { readonly code: 'sshCommandUnsafe'; readonly source: string; readonly host: string }
@@ -27,7 +26,8 @@ export type RefuseReason =
   | { readonly code: 'hostNotAllowed'; readonly host: string };
 
 export type Route =
-  | { readonly kind: 'gateway'; readonly repository: GithubRepository }
+  /** target：交给网关 receive 的仓标识，github.com/<owner>/<repo> 或 <GitLab 主机>/<项目路径> */
+  | { readonly kind: 'gateway'; readonly target: string }
   | { readonly kind: 'pass'; readonly remote: RemoteUrl; readonly pattern: string }
   | { readonly kind: 'refuse'; readonly reason: RefuseReason };
 
@@ -50,6 +50,12 @@ export function classifyRemote(
   }
   if (remote.host === GITHUB_HOST) {
     return classifyGithub(url, remote, policy, siblingRemoteUrls);
+  }
+  if (policy.gitlabHosts.includes(remote.host)) {
+    const project = parseGitlabProject(remote.host, remote.path);
+    return project === undefined
+      ? refuse({ code: 'invalidGitlabPath', url: redactRemoteUrl(url) })
+      : { kind: 'gateway', target: `${project.host}/${project.path}` };
   }
   const pattern = policy.passHosts.find((candidate) => isHostMatch(candidate, remote.host));
   if (pattern === undefined) {
@@ -81,7 +87,7 @@ function classifyGithub(
     }
   }
   return policy.owners.some((owner) => isSameOwner(owner, repository.owner))
-    ? { kind: 'gateway', repository }
+    ? { kind: 'gateway', target: `${GITHUB_HOST}/${repository.owner}/${repository.name}` }
     : refuse({ code: 'ownerNotAllowed', owner: repository.owner });
 }
 

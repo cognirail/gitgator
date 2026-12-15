@@ -6,6 +6,7 @@ import {
   parseGitlabProject,
   parseGitlabTarget,
   parseProjectPattern,
+  type GitlabProject,
   type GitlabRules,
   type ProjectPattern,
 } from './gitlab.ts';
@@ -13,15 +14,19 @@ import {
 function patterns(...texts: string[]): readonly ProjectPattern[] {
   return texts.map((text) => {
     const pattern = parseProjectPattern(text);
-    assert.ok(pattern, text);
+    assert.ok(pattern !== undefined, text);
     return pattern;
   });
 }
 
-const DEPLOY = parseGitlabProject('code.example.com', 'ops/Deploy-App.git');
-const CODE = parseGitlabProject('code.example.com', 'team/app');
-assert.ok(DEPLOY);
-assert.ok(CODE);
+function project(rawPath: string): GitlabProject {
+  const parsed = parseGitlabProject('code.example.com', rawPath);
+  assert.ok(parsed !== undefined, rawPath);
+  return parsed;
+}
+
+const DEPLOY = project('ops/Deploy-App.git');
+const CODE = project('team/app');
 
 const RULES: GitlabRules = {
   denyTags: patterns('code.example.com/ops/*'),
@@ -51,8 +56,13 @@ void test('parseGitlabTarget only accepts configured hosts', () => {
 });
 
 void test('parseProjectPattern needs an exact GitLab host and a non-empty glob', () => {
-  assert.ok(parseProjectPattern('Code.Example.com/Ops/*'));
-  for (const text of ['code.example.com', 'code.example.com/', '*.example.com/a', 'github.com/a/b']) {
+  assert.ok(parseProjectPattern('Code.Example.com/Ops/*') !== undefined);
+  for (const text of [
+    'code.example.com',
+    'code.example.com/',
+    '*.example.com/a',
+    'github.com/a/b',
+  ]) {
     assert.equal(parseProjectPattern(text), undefined, text);
   }
 });

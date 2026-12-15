@@ -14,6 +14,8 @@ const CONFIG: GatewayConfig = {
   log: '/var/log/gitgator/push.jsonl',
   isServeViaSudo: true,
   security: '/usr/bin/security',
+  gitlabUpstreamBase: 'https://',
+  gitlabApiBase: 'https://',
 };
 
 /** 换掉 conf 文本里的一段字面量（替换值不当模式解释） */

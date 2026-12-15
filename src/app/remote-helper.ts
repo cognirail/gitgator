@@ -72,6 +72,10 @@ export class RemoteHelper {
     if (!passHosts.ok) {
       return { kind: 'notice', notice: passHosts.notice };
     }
+    const gitlabHosts = await policy.loadGitlabHosts();
+    if (!gitlabHosts.ok) {
+      return { kind: 'notice', notice: gitlabHosts.notice };
+    }
     const refuseRemoteHosts = await policy.loadRefuseRemoteHosts();
     if (!refuseRemoteHosts.ok) {
       return { kind: 'notice', notice: refuseRemoteHosts.notice };
@@ -81,6 +85,7 @@ export class RemoteHelper {
       {
         owners: owners.value,
         passHosts: passHosts.value,
+        gitlabHosts: gitlabHosts.value,
         refuseRemoteHosts: refuseRemoteHosts.value,
       },
       sshResolverFor(ssh),
@@ -101,8 +106,7 @@ export class RemoteHelper {
       return { kind: 'refuse', message: { code: 'serviceRefused', service, isPass } };
     }
     if (route.kind === 'gateway') {
-      const repository = `github.com/${route.repository.owner}/${route.repository.name}`;
-      const serveArgs = ['receive', repository];
+      const serveArgs = ['receive', route.target];
       return target.isViaSudo
         ? {
             kind: 'spawn',

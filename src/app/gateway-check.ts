@@ -4,6 +4,7 @@ import path from 'node:path';
 
 import type { GatewayConfig } from '../domain/gateway-config.ts';
 import {
+  REQUIRED_GITLAB_SCOPES,
   REQUIRED_TOKEN_SCOPES,
   type GatewayCheckReport,
   type TokenState,
@@ -13,6 +14,7 @@ import type { ChainIssue } from '../domain/trust-chain.ts';
 import type { CacheGit } from '../port/cache-git.ts';
 import type { FileSystem } from '../port/file-system.ts';
 import type { GithubApi } from '../port/github-api.ts';
+import type { GitlabTokenSelf } from '../port/gitlab-api.ts';
 import type { PathInspector } from '../port/path-inspector.ts';
 
 import { HOOKS_DIRECTORY } from './serve.ts';
@@ -31,6 +33,9 @@ export interface GatewayCheckDependencies {
   readonly git: CacheGit;
   /** 用指定认证头文件问 GitHub */
   readonly githubWith: (authHeaderFile: string) => GithubApi;
+  readonly gitlabHosts: () => Promise<readonly string[]>;
+  /** GET /api/v4/personal_access_tokens/self：missing 是凭据文件里没有这台主机的令牌 */
+  readonly gitlabTokenSelf: (host: string) => Promise<GitlabTokenSelf>;
 }
 
 export class GatewayCheck {
@@ -76,6 +81,18 @@ export class GatewayCheck {
     return user.scopes === REQUIRED_TOKEN_SCOPES ? 'ok' : 'wrongScopes';
   }
 
+  private async checkGitlabToken(host: string): Promise<TokenState> {
+    const self = await this.dependencies.gitlabTokenSelf(host);
+    if (self.kind !== 'found') {
+      return self.kind;
+    }
+    if (!self.isActive) {
+      return 'rejected';
+    }
+    const scopes = self.scopes.toSorted((left, right) => left.localeCompare(right));
+    return scopes.join(',') === REQUIRED_GITLAB_SCOPES.join(',') ? 'ok' : 'wrongScopes';
+  }
+
   /** 旧令牌得 401 才算已吊销、删记录；网络错误或其他状态都按仍有效计数 */
   private async countPendingRevoke(): Promise<number> {
     const { inspector, fileSystem, githubWith, config } = this.dependencies;
@@ -111,12 +128,19 @@ export class GatewayCheck {
         unpinnedRepositories.push(path.relative(path.join(config.home, 'repos'), repository));
       }
     }
+    const gitlabHosts = await this.dependencies.gitlabHosts();
     return {
       kind: 'complete',
       repositoryCount: repositories.length,
       unpinnedRepositories,
       token: await this.checkToken(),
       pendingRevoke: await this.countPendingRevoke(),
+      gitlabTokens: await Promise.all(
+        gitlabHosts.map(async (host) => ({
+          host,
+          state: await this.checkGitlabToken(host),
+        })),
+      ),
     };
   }
 }

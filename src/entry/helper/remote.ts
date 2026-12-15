@@ -41,7 +41,7 @@ function readLine(): string | undefined {
 function describe(route: Route, catalog: Catalog): string {
   switch (route.kind) {
     case 'gateway': {
-      return `github.com/${route.repository.owner}/${route.repository.name}`;
+      return route.target;
     }
     case 'pass': {
       return catalog.helperMessage({

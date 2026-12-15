@@ -283,7 +283,7 @@ void test('GitHub 明确拒收：拒推，记 forward=rejected', async () => {
   const git = new FakeGatewayGit([`${OLD}\trefs/heads/main\n`]);
   git.pushResult = { exitCode: 1, output: '!\trefs/heads/main\t[remote rejected]\nDone\n' };
   const outcome = await run(preReceive({ git }).gateway);
-  assert.equal(onlyNotice(outcome).code, 'githubRejected');
+  assert.equal(onlyNotice(outcome).code, 'upstreamRejected');
   assert.equal(outcome.audit?.forward, 'rejected');
 });
 

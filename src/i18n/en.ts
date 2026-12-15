@@ -60,6 +60,9 @@ export const EN: Catalog = {
       case 'invalidGithubPath': {
         return `unrecognized GitHub repo: ${reason.url}`;
       }
+      case 'invalidGitlabPath': {
+        return `unrecognized GitLab project: ${reason.url}`;
+      }
       case 'siblingRemoteRefused': {
         return `this repo also has a remote for ${reason.host} (${reason.remote}); pushing to GitHub is refused per refuse_remote_hosts. To push anyway, remove that remote or drop ${reason.host} from refuse_remote_hosts in ${CONFIG_FILE}`;
       }

@@ -46,11 +46,22 @@ export class ProcessGatewayGit implements GatewayGit {
     url: string,
     leases: readonly string[],
     refspecs: readonly string[],
+    pushOptions: readonly string[],
   ): Promise<PushResult> {
     const env = Object.fromEntries(
       Object.entries(this.env).filter(([name]) => name !== 'GIT_QUARANTINE_PATH'),
     );
-    const args = [...NETWORK_FLAGS, 'push', '--porcelain', '--atomic', ...leases, url, ...refspecs];
+    const options = pushOptions.flatMap((option) => ['-o', option]);
+    const args = [
+      ...NETWORK_FLAGS,
+      'push',
+      '--porcelain',
+      '--atomic',
+      ...options,
+      ...leases,
+      url,
+      ...refspecs,
+    ];
     const result = await this.runner.run(this.git, args, this.options(env));
     return { exitCode: result.exitCode, output: `${result.stdout}${result.stderr}` };
   }

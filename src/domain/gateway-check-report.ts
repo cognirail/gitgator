@@ -2,6 +2,8 @@
 import type { ChainIssue } from './trust-chain.ts';
 
 export const REQUIRED_TOKEN_SCOPES = 'repo, workflow';
+/** GitLab 写令牌恰好这两个 scope：写仓、读项目可见性；不要 api（能调写 API 合并 MR） */
+export const REQUIRED_GITLAB_SCOPES: readonly string[] = ['read_api', 'write_repository'];
 
 export type TokenState =
   | 'ok'
@@ -23,6 +25,8 @@ export type GatewayCheckReport =
       readonly token: TokenState;
       /** 待吊销但仍有效的旧令牌个数 */
       readonly pendingRevoke: number;
+      /** gitlab_hosts 里每个主机的写令牌：missing 是凭据文件里没有，rejected 是失效或已停用 */
+      readonly gitlabTokens: readonly { readonly host: string; readonly state: TokenState }[];
     };
 
 export function isHealthy(report: GatewayCheckReport): boolean {
@@ -30,6 +34,7 @@ export function isHealthy(report: GatewayCheckReport): boolean {
     report.kind === 'complete' &&
     report.unpinnedRepositories.length === 0 &&
     report.token === 'ok' &&
-    report.pendingRevoke === 0
+    report.pendingRevoke === 0 &&
+    report.gitlabTokens.every((token) => token.state === 'ok')
   );
 }

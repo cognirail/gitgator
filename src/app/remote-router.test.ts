@@ -6,7 +6,12 @@ import type { SshResolution, SshTarget } from '../port/ssh-destination.ts';
 
 import { RemoteRouter } from './remote-router.ts';
 
-const POLICY = { owners: ['haloxie'], passHosts: ['gitlab.example.com'], refuseRemoteHosts: [] };
+const POLICY = {
+  owners: ['haloxie'],
+  passHosts: ['gitlab.example.com'],
+  gitlabHosts: [],
+  refuseRemoteHosts: [],
+};
 
 function routerAnswering(resolution: SshResolution): { router: RemoteRouter; asked: SshTarget[] } {
   const asked: SshTarget[] = [];

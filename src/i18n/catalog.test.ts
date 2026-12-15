@@ -21,6 +21,7 @@ const ISSUES: readonly ConfigIssue[] = [
 const REASONS: readonly RefuseReason[] = [
   { code: 'unparseable', url: 'u' },
   { code: 'invalidGithubPath', url: 'u' },
+  { code: 'invalidGitlabPath', url: 'u' },
   { code: 'siblingRemoteRefused', host: 'h', remote: 'ssh://h/x.git' },
   { code: 'ownerNotAllowed', owner: 'o' },
   { code: 'sshCommandUnsafe', source: 's', host: 'h' },

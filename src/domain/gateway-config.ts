@@ -19,6 +19,10 @@ export interface GatewayConfig {
   readonly isServeViaSudo: boolean;
   /** credential helper 读 Keychain 用的程序 */
   readonly security: string;
+  /** GitLab 转推前缀，后接 <主机>/<项目路径>.git：生产 https://，测试可为 file:// */
+  readonly gitlabUpstreamBase: string;
+  /** GitLab API 前缀，后接 <主机>/api/v4：生产 https://，测试可为本机回环地址加端口 */
+  readonly gitlabApiBase: string;
 }
 
 export type GatewayConfigIssue =
@@ -45,6 +49,8 @@ const KEYS = [
   'GG_LOG',
   'GG_SUDO',
   'GG_SECURITY',
+  'GG_GITLAB_UPSTREAM_BASE',
+  'GG_GITLAB_API_BASE',
 ] as const;
 type Key = (typeof KEYS)[number];
 const KEY_SET: ReadonlySet<string> = new Set(KEYS);
@@ -52,6 +58,8 @@ const KEY_SET: ReadonlySet<string> = new Set(KEYS);
 const ABSOLUTE_PATH = /^\/[^\0\n]*$/;
 const UPSTREAM_BASE = /^(?:https:\/\/github\.com\/|file:\/\/\/[^\0\n]*\/)$/;
 const API_BASE = /^(?:https:\/\/api\.github\.com|http:\/\/127\.0\.0\.1:\d{1,5})$/;
+const GITLAB_UPSTREAM_BASE = /^(?:https:\/\/|file:\/\/\/[^\0\n]*\/)$/;
+const GITLAB_API_BASE = /^(?:https:\/\/|http:\/\/127\.0\.0\.1:\d{1,5}\/)$/;
 
 const VALIDATORS: Readonly<Record<Key, (value: string) => boolean>> = {
   GG_LIBRARY: (value) => ABSOLUTE_PATH.test(value),
@@ -64,6 +72,8 @@ const VALIDATORS: Readonly<Record<Key, (value: string) => boolean>> = {
   GG_LOG: (value) => ABSOLUTE_PATH.test(value),
   GG_SUDO: (value) => value === '0' || value === '1',
   GG_SECURITY: (value) => ABSOLUTE_PATH.test(value),
+  GG_GITLAB_UPSTREAM_BASE: (value) => GITLAB_UPSTREAM_BASE.test(value),
+  GG_GITLAB_API_BASE: (value) => GITLAB_API_BASE.test(value),
 };
 
 function isKey(name: string): name is Key {
@@ -108,6 +118,8 @@ export function parseGatewayConfig(text: string): GatewayConfigParse {
       log: read('GG_LOG'),
       isServeViaSudo: read('GG_SUDO') === '1',
       security: read('GG_SECURITY'),
+      gitlabUpstreamBase: read('GG_GITLAB_UPSTREAM_BASE'),
+      gitlabApiBase: read('GG_GITLAB_API_BASE'),
     },
   };
 }
@@ -125,6 +137,8 @@ export function formatGatewayConfig(config: GatewayConfig): string {
     `GG_LOG=${config.log}`,
     `GG_SUDO=${config.isServeViaSudo ? '1' : '0'}`,
     `GG_SECURITY=${config.security}`,
+    `GG_GITLAB_UPSTREAM_BASE=${config.gitlabUpstreamBase}`,
+    `GG_GITLAB_API_BASE=${config.gitlabApiBase}`,
     '',
   ].join('\n');
 }

@@ -66,7 +66,13 @@ function newWorld(): World {
   const library = path.join(root, 'lib');
   mkdirSync(path.join(library, 'policy'), { recursive: true });
   mkdirSync(path.join(library, 'hooks'), { recursive: true });
-  const policy = { owners: 'Halo\n', identity: 'x\n', keywords: '', allow: '' };
+  const policy = {
+    owners: 'Halo\n',
+    identity: 'x\n',
+    keywords: '',
+    allow: '',
+    gitlab_hosts: 'code.example.com\n',
+  };
   for (const [name, text] of Object.entries(policy)) {
     writeFileSync(path.join(library, 'policy', name), text);
   }
@@ -116,6 +122,8 @@ function serve(
         log: path.join(world.home, 'push.jsonl'),
         isServeViaSudo: false,
         security: '/usr/bin/security',
+        gitlabUpstreamBase: 'https://',
+        gitlabApiBase: 'https://',
       },
       verifyChain: (): Promise<readonly ChainIssue[]> => {
         chainCalls++;
@@ -124,6 +132,7 @@ function serve(
       inspector: new NodePathInspector(),
       fileSystem,
       git: new ProcessCacheGit(GIT, env, new NodeProcessRunner()),
+      gitlabGit: new ProcessCacheGit(GIT, env, new NodeProcessRunner()),
       github,
       policy: new GatewayPolicy(path.join(world.library, 'policy'), fileSystem),
       sleep: (): Promise<void> => Promise.resolve(),
@@ -149,7 +158,7 @@ void test('首次推送：建缓存仓、钉 hooksPath、HEAD 跟上游默认分
   const outcome = await serve(world).serve.run(['receive', 'github.com/Halo/demo.git']);
   assert.ok(outcome.kind === 'receivePack');
   assert.equal(outcome.repositoryPath, path.join(world.cacheRoot, 'halo/demo.git'));
-  assert.deepEqual(outcome.repository, { owner: 'Halo', name: 'demo', slug: 'halo/demo' });
+  assert.deepEqual(outcome.hookEnv, { GITGATOR_SLUG: 'halo/demo', GITGATOR_NAME: 'Halo/demo' });
   assert.deepEqual(outcome.notices, []);
   assert.equal(
     cacheGit(world, 'config', '--get', 'core.hooksPath'),
@@ -254,7 +263,24 @@ void test('从 GitHub 刷新失败就拒', async () => {
     path.join(world.upstreamRoot, 'halo/moved.git'),
   );
   const notice = refusal(await serve(world).serve.run(['receive', 'github.com/Halo/fresh']));
-  assert.deepEqual(notice, { code: 'refreshFailed', slug: 'halo/fresh' });
+  assert.deepEqual(notice, { code: 'refreshFailed', slug: 'halo/fresh', upstream: 'GitHub' });
+});
+
+void test('GitLab：主机不在 gitlab_hosts 按认不出拒，凭据文件里没有这台主机的令牌就拒，都不建缓存', async () => {
+  const world = newWorld();
+  const unknown = refusal(await serve(world).serve.run(['receive', 'other.example.com/a/b']));
+  assert.equal(unknown.code, 'target');
+  writeFileSync(
+    path.join(world.home, '.gitlab-credentials'),
+    'https://oauth2:x@other.example.com\n',
+  );
+  const missing = refusal(await serve(world).serve.run(['receive', 'code.example.com/a/b']));
+  assert.deepEqual(missing, {
+    code: 'gitlabTokenMissing',
+    host: 'code.example.com',
+    file: path.join(world.home, '.gitlab-credentials'),
+  });
+  assert.equal(await new NodePathInspector().status(path.join(world.home, 'repos')), undefined);
 });
 
 void test('执行链没过：任何模式都拒，不碰缓存、不问 GitHub', async () => {

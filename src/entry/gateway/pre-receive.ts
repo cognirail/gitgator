@@ -3,13 +3,15 @@ import path from 'node:path';
 import { text } from 'node:stream/consumers';
 
 import { FetchGithubApi } from '../../adapter/fetch-github-api.ts';
+import { FetchGitlabApi } from '../../adapter/fetch-gitlab-api.ts';
 import { GitObjectSource } from '../../adapter/git-object-source.ts';
 import { JsonlPushLog } from '../../adapter/jsonl-push-log.ts';
 import { ProcessGatewayGit } from '../../adapter/process-gateway-git.ts';
 import { AUTH_HEADER_FILE } from '../../app/gateway-check.ts';
-import { resolveHookContext } from '../../app/hook-context.ts';
+import { readPushOptions, resolveHookContext } from '../../app/hook-context.ts';
 import { PreReceive } from '../../app/pre-receive.ts';
 import { PushScanner } from '../../app/push-scanner.ts';
+import { GITLAB_CREDENTIALS } from '../../domain/gitlab.ts';
 
 import { loadInstallation } from './installation.ts';
 
@@ -27,16 +29,45 @@ async function main(): Promise<number> {
   if (installation === undefined) {
     return 1;
   }
-  const { catalog, config, fileSystem, inspector, runner } = installation;
+  const { catalog, config, fileSystem, inspector, runner, policy } = installation;
+  const gitlabHosts = await policy.loadGitlabHosts();
+  if (!gitlabHosts.ok) {
+    process.stderr.write(catalog.refusal(gitlabHosts.notice));
+    return 1;
+  }
   const context = await resolveHookContext(
-    { slug: process.env.GITGATOR_SLUG, name: process.env.GITGATOR_NAME, cwd: process.cwd() },
+    {
+      slug: process.env.GITGATOR_SLUG,
+      name: process.env.GITGATOR_NAME,
+      gitlab: process.env.GITGATOR_GITLAB,
+      pushOptions: readPushOptions(process.env),
+      cwd: process.cwd(),
+    },
     config,
     inspector,
+    gitlabHosts.value,
   );
   if ('code' in context) {
     process.stderr.write(catalog.refusal(context));
     return 1;
   }
+  const github =
+    context.gitlab === undefined
+      ? new FetchGithubApi(
+          config.apiBase,
+          path.join(config.home, AUTH_HEADER_FILE),
+          fileSystem,
+          fetch,
+        )
+      : new FetchGitlabApi(
+          {
+            apiBase: config.gitlabApiBase,
+            host: context.gitlab.project.host,
+            credentialsFile: path.join(config.home, GITLAB_CREDENTIALS),
+          },
+          fileSystem,
+          fetch,
+        );
   const env = inheritedEnv();
   const source = new GitObjectSource(
     { git: config.git, repository: process.cwd(), env },
@@ -46,13 +77,8 @@ async function main(): Promise<number> {
   const outcome = await new PreReceive({
     git: new ProcessGatewayGit(config.git, env, runner),
     scanner: new PushScanner(source),
-    github: new FetchGithubApi(
-      config.apiBase,
-      path.join(config.home, AUTH_HEADER_FILE),
-      fileSystem,
-      fetch,
-    ),
-    policy: installation.policy,
+    github,
+    policy,
     sleep: (milliseconds): Promise<void> =>
       new Promise((resolve) => {
         setTimeout(resolve, milliseconds);
@@ -60,6 +86,7 @@ async function main(): Promise<number> {
     now: (): number => Date.now(),
   }).run({ ...context, input: await text(process.stdin) });
   process.stderr.write(outcome.notices.map((notice) => catalog.refusal(notice)).join(''));
+  process.stderr.write(outcome.relay ?? '');
   if (outcome.audit !== undefined) {
     const log = new JsonlPushLog(
       config.log,

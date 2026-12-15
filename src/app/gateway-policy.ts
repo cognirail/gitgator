@@ -65,6 +65,19 @@ export class GatewayPolicy {
     return { ok: false, notice: { code: 'partMissing', part: `policy/${file}` } };
   }
 
+  private async loadProjectPatterns(
+    file: 'deny_tags' | 'allow_auto_merge',
+  ): Promise<PolicyLoad<readonly ProjectPattern[]>> {
+    const items = await this.readList(file);
+    if (!items.ok) {
+      return items;
+    }
+    const patterns = items.value.map((item) => parseProjectPattern(item));
+    return patterns.every((pattern) => pattern !== undefined)
+      ? { ok: true, value: patterns }
+      : { ok: false, notice: { code: 'policyUnreadable', file: this.pathOf(file) } };
+  }
+
   pathOf(file: PolicyFile): string {
     return path.join(this.directory, file);
   }
@@ -123,19 +136,6 @@ export class GatewayPolicy {
     return allowAutoMerge.ok
       ? { ok: true, value: { denyTags: denyTags.value, allowAutoMerge: allowAutoMerge.value } }
       : allowAutoMerge;
-  }
-
-  private async loadProjectPatterns(
-    file: 'deny_tags' | 'allow_auto_merge',
-  ): Promise<PolicyLoad<readonly ProjectPattern[]>> {
-    const items = await this.readList(file);
-    if (!items.ok) {
-      return items;
-    }
-    const patterns = items.value.map((item) => parseProjectPattern(item));
-    return patterns.every((pattern) => pattern !== undefined)
-      ? { ok: true, value: patterns }
-      : { ok: false, notice: { code: 'policyUnreadable', file: this.pathOf(file) } };
   }
 
   async loadKeywordRules(): Promise<PolicyLoad<readonly Rule[]>> {

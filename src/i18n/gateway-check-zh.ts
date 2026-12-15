@@ -47,5 +47,27 @@ export function renderGatewayCheckZh(report: GatewayCheckReport): readonly strin
       : [
           `FAIL 还有 ${String(report.pendingRevoke)} 枚旧写令牌未失效：到 https://github.com/settings/tokens 删掉旧的 gitgator`,
         ]),
+    ...report.gitlabTokens
+      .filter((token): token is GitlabTokenFailure => token.state !== 'ok')
+      .map(({ host, state }) => `FAIL ${renderGitlabToken(host, state)}`),
   ];
+}
+
+interface GitlabTokenFailure {
+  readonly host: string;
+  readonly state: Exclude<TokenState, 'ok'>;
+}
+
+function renderGitlabToken(host: string, state: Exclude<TokenState, 'ok'>): string {
+  switch (state) {
+    case 'missing': {
+      return `网关凭据文件里没有 ${host} 的 GitLab 写令牌`;
+    }
+    case 'rejected': {
+      return `${host} 的 GitLab 写令牌认证失败或已停用`;
+    }
+    case 'wrongScopes': {
+      return `${host} 的 GitLab 写令牌 scope 必须恰为 read_api, write_repository`;
+    }
+  }
 }

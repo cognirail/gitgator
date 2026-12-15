@@ -6,6 +6,7 @@ import { classifyRemote, settleSshCheck, type RoutingPolicy } from './routing.ts
 const POLICY: RoutingPolicy = {
   owners: ['HaloXie', 'Cognirail'],
   passHosts: ['gitlab.example.com', '*.corp.net'],
+  gitlabHosts: ['code.corp.net'],
   refuseRemoteHosts: ['gitlab.internal'],
 };
 
@@ -24,6 +25,9 @@ void test('classifyRemote routes by host, owner and pass list', () => {
     ['git@gitlab.example.com:x/y', 'sshCheck'],
     ['ssh://git@a.corp.net/x', 'sshCheck'],
     ['https://elsewhere.org/x', 'hostNotAllowed'],
+    ['https://code.corp.net/group/sub/app.git', 'gateway'],
+    ['git@code.corp.net:group/app.git', 'gateway'],
+    ['https://code.corp.net/solo', 'invalidGitlabPath'],
     ['/local/path', 'unparseable'],
     ['https://u@github.com?@gitlab.example.com/haloxie/r.git', 'unparseable'],
     ['git@github.com@gitlab.example.com:haloxie/r.git', 'unparseable'],
@@ -60,4 +64,15 @@ void test('settleSshCheck refuses ssh aliases that land on GitHub', () => {
       destination,
     );
   }
+});
+
+void test('classifyRemote hands GitLab hosts to the gateway with host and project path', () => {
+  assert.deepEqual(classifyRemote('ssh://git@code.corp.net:2222/Group/App.git', POLICY, []), {
+    kind: 'gateway',
+    target: 'code.corp.net/Group/App',
+  });
+  assert.deepEqual(classifyRemote('https://github.com/HaloXie/r.git', POLICY, []), {
+    kind: 'gateway',
+    target: 'github.com/HaloXie/r',
+  });
 });

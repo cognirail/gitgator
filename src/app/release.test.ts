@@ -147,6 +147,8 @@ function activator(w: World, rejection: readonly string[] = []): ReleaseActivate
     log: path.join(w.root, 'push.jsonl'),
     isServeViaSudo: true,
     security: '/usr/bin/security',
+    gitlabUpstreamBase: 'https://',
+    gitlabApiBase: 'https://',
   };
   return new ReleaseActivate({
     layout: w.layout,

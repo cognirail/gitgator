@@ -136,43 +136,39 @@ PATH 上的 `gitgator` 是已装版本，没有 `.git`、没有 `examples/`；up
 
 现在新增、旧版没有的：`<state>/release` 已装提交记录（§3.3）、RootRunner 与 admin 协议（§4、§5）、可信 canary 状态与 rotate 直推验证（§9）、配置键 `source`（§8）。旧版逐仓接入在状态目录 `repos/` 下留的文件不再使用，`gitgator doctor` 发现时报失败、不自动修（`src/app/doctor.ts`）。
 
-## 11. GitLab 写网关（设计中，尚未实现）
+## 11. GitLab 写网关
 
-**要解决什么**：很多仓里「推 tag」或「合进 main」就等于上线（tag 触发 CI/CD 部署、部署仓合并即发布）。agent 以你的身份推送时，会顺手推 tag，或在建 MR 时打开「流水线通过后自动合并」，绕过你在网页上的人工合并。GitHub 那边已经由网关把关；自建或 SaaS 的 GitLab 现在只能放进 `pass_hosts` 原样放行，没有任何检查。
+**要解决什么**：很多仓里「推 tag」或「合进 main」就等于上线（tag 触发 CI/CD 部署、部署仓合并即发布）。agent 以你的身份推送时，会顺手推 tag，或在建 MR 时打开「流水线通过后自动合并」，绕过你在网页上的人工合并。放进 `pass_hosts` 的 GitLab 只是原样放行，没有任何检查。
 
 **怎么做**：`gitlab_hosts` 里的 host 不再原样放行，而是和 github.com 一样经过网关：
 
 ```
-git push（host 在 gitlab_hosts）
-  → git-remote-gitgator 用 sudo 调网关 receive gitlab:<host>/<项目路径>
-  → 网关收包，push options 一并收下（接收仓设 receive.advertisePushOptions）
-  → 按项目判定：ref 规则 → push option 规则 → 提交身份 → 内容扫描
-  → 全过：带着原样的 push options，用 gitgator 名下的 GitLab 写令牌 git push --atomic 转推
+git push（host 在 gitlab_hosts，先于 pass_hosts 判）
+  → git-remote-gitgator 用 sudo 调网关 receive <host>/<项目路径>
+  → 网关在 repos/<host>/<项目路径>.git 收包，push options 一并收下（receive.advertisePushOptions）
+  → 按项目判定：快照与租约 → ref 规则 → push option 规则 → 内容扫描
+  → 全过：带着原样的 push options，用 gitgator 名下的 GitLab 写令牌 git push --atomic 转推；GitLab 回的 remote: 行（MR 链接）转给推送者
 ```
 
-- **建 MR 走推送**：agent 用 GitLab 的 push options 建 MR（`-o merge_request.create -o merge_request.target=<分支> -o merge_request.title=…`；GitLab 11.10 起支持），这样建 MR 也经过同一条推送路径，不需要单独代理 GitLab 的写 API。
-- **按项目的两条规则**，项目用 `<host>/<路径通配>` 匹配（通配语法同 allow 清单）：
+- **建 MR 走推送**：agent 用 GitLab 的 push options 建 MR（`-o merge_request.create -o merge_request.target=<分支> -o merge_request.title=…`；GitLab 11.10 起支持），建 MR 也经过同一条推送路径，不代理 GitLab 的写 API。
+- **按项目的两条规则**，项目用 `<host>/<路径通配>` 匹配（通配语法同 allow 清单，按小写）：
   - `deny_tags`：拒绝对匹配项目的 `refs/tags/*` 做任何改动（新建、移动、删除）。
-  - 自动合并：默认拒绝 `merge_request.merge_when_pipeline_succeeds` 与 `merge_request.auto_merge`；只有列进 `allow_auto_merge` 的项目才放行。
-- **内容扫描**：复用 GitHub 的扫描（§1 的拿不准就拒同样适用）。可见性用 GitLab API 的 `visibility` 字段判断：只有 `public` 按公开仓处理，也就是再查一遍关键字；`internal` 与 `private` 只查密钥格式；查不到就按公开处理。
-- **写令牌**：每个 GitLab host 各存一个，放在 gitgator 用户名下，由安装步骤写入；`check` 时核对令牌是否有效。
+  - 自动合并：默认拒绝 `merge_request.merge_when_pipeline_succeeds` 与 `merge_request.auto_merge`（17.11 起的新名字）；只有列进 `allow_auto_merge` 的项目才放行。
+- **不校验提交身份**：`identity` 是 GitHub noreply 身份，对 GitLab 没有意义；提交数照记进推送日志。
+- **内容扫描**：复用 GitHub 的扫描（§1 的拿不准就拒同样适用）。可见性用 GitLab API `projects/:path` 的 `visibility` 判断：只有 `public` 按公开仓处理，也就是再查一遍关键字；`internal` 与 `private` 只查密钥格式；查不到就按公开处理。allow 清单的仓写 `<host>/<项目路径>`。
+- **写令牌**：放在 gitgator 家目录的 `.gitlab-credentials`（0600，credential-store 格式，一行一个 host），由你在自己的终端写入。网关对 GitLab 的 git 操作经环境变量配置 `credential.helper`：先清空、再接 `store --file=<该文件>`，令牌不进 argv，也不会写进 GitHub 那份凭据。API 请求的令牌只进 `PRIVATE-TOKEN` 请求头。`check` 对每个 host 调 `personal_access_tokens/self`，令牌必须有效、未停用、scope 恰为 `read_api` + `write_repository`。
 
 **配置**（`~/.config/gitgator/config`，项目名不写进代码）：
 
 ```
 gitlab_hosts = code.example.com
-deny_tags = code.example.com/ops/deploy-*/*
+deny_tags = code.example.com/ops/deploy-*
 allow_auto_merge =
 ```
 
 **不防 / 前提**：
 
-- 你账号里还留着 GitLab 写令牌（`api` 作用域）时，网关只是推荐路径：agent 直接调 API，或绕开 pushInsteadOf，都能越过它，这时要靠你自己的其他手段兜底。只有把写令牌只放在 gitgator 名下、你的账号只留 `read_api` / `read_repository`，才和 GitHub 一样是硬拦截。
+- 你账号里还留着 GitLab 写令牌（`api` 作用域）或浏览器登录态时，网关只是推荐路径：agent 直接调 API，或绕开 pushInsteadOf，都能越过它，这时要靠你自己的其他手段兜底。只有把写令牌只放在 gitgator 名下、你的账号只留 `read_api` / `read_repository`，才和 GitHub 一样是硬拦截。
 - 网页端操作不经网关，这一点和 GitHub 相同（§1）。
 
-**测试**：e2e 用本地 `git http-backend` 当 GitLab 上游，另起一个假的 `projects/:id` API 提供 `visibility`。覆盖以下几项，最后做一次独立的漏拦审：
-
-- push options 原样转发；
-- 两个自动合并选项默认被拒，列进 `allow_auto_merge` 后放行；
-- `deny_tags` 对新建、移动、删除 tag 都拒；
-- 关键字只在 public 项目上拦。
+**测试**：`src/entry/gateway/gitlab.e2e.test.ts` 用本地 file:// 裸仓当 GitLab 上游（开 `receive.advertisePushOptions`，post-receive 记下收到的 options 并回一行 MR 链接），本机替身 API 提供 `visibility`。覆盖：push options 原样转发与 MR 链接回传、身份不校验；自动合并选项默认被拒、列进 `allow_auto_merge` 后放行；`deny_tags` 拒 tag；关键字只在 public 项目上拦。

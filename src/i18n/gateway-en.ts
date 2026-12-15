@@ -1,4 +1,10 @@
-import type { GatewayNotice } from '../domain/gateway-notice.ts';
+import {
+  isPreReceiveNotice,
+  type GatewayNotice,
+  type PreReceiveNotice,
+  type ServeNotice,
+} from '../domain/gateway-notice.ts';
+import type { GitlabRuleIssue } from '../domain/gitlab.ts';
 import type { LeaseIssue } from '../domain/receive.ts';
 import type { TargetIssue } from '../domain/gateway-target.ts';
 
@@ -22,6 +28,10 @@ const SCAN_WORDS: ScanVerdictWords = {
 };
 
 export function renderGatewayNoticeEn(notice: GatewayNotice): string {
+  return isPreReceiveNotice(notice) ? renderPreReceiveEn(notice) : renderServeEn(notice);
+}
+
+function renderServeEn(notice: ServeNotice): string {
   switch (notice.code) {
     case 'usageCheck': {
       return 'check takes no arguments';
@@ -57,7 +67,10 @@ export function renderGatewayNoticeEn(notice: GatewayNotice): string {
       return `core.hooksPath of ${notice.repository} is not pinned to ${notice.hooks}`;
     }
     case 'refreshFailed': {
-      return `refreshing the cache of ${notice.slug} from GitHub failed (network? repo missing?), not pushed`;
+      return `refreshing the cache of ${notice.slug} from ${notice.upstream} failed (network? repo missing? token lacks access?), not pushed`;
+    }
+    case 'gitlabTokenMissing': {
+      return `the gateway credentials file ${notice.file} has no write token for ${notice.host}: put the token in place as described in the manual's GitLab section, then push again`;
     }
     case 'upstreamClearFailed': {
       return `clearing refs/upstream of ${notice.slug} failed, not pushed`;
@@ -68,6 +81,11 @@ export function renderGatewayNoticeEn(notice: GatewayNotice): string {
     case 'forkFetchFailed': {
       return `fetching fork upstream ${notice.parent} failed: upstream commits are not exempt from the identity check this time`;
     }
+  }
+}
+
+function renderPreReceiveEn(notice: PreReceiveNotice): string {
+  switch (notice.code) {
     case 'slugMissing': {
       return 'no repo identifier from the gateway entry: push only through the gateway entry';
     }
@@ -78,10 +96,13 @@ export function renderGatewayNoticeEn(notice: GatewayNotice): string {
       return 'malformed receive input';
     }
     case 'snapshotFailed': {
-      return `cannot read refs of ${notice.slug} on GitHub, not forwarded`;
+      return `cannot read refs of ${notice.slug} on ${notice.upstream}, not forwarded`;
     }
     case 'lease': {
-      return renderLease(notice.issue);
+      return renderLease(notice.issue, notice.upstream);
+    }
+    case 'gitlabRule': {
+      return renderGitlabRule(notice.issue);
     }
     case 'identityLogFailed': {
       return `checking new commits of ${notice.ref} failed, not pushed`;
@@ -104,14 +125,14 @@ export function renderGatewayNoticeEn(notice: GatewayNotice): string {
     case 'scanBlocked': {
       return renderScanVerdict(notice.verdict, SCAN_WORDS);
     }
-    case 'githubRejected': {
-      return `GitHub refused; neither GitHub nor the gateway was updated:\n${notice.output}`;
+    case 'upstreamRejected': {
+      return `${notice.upstream} refused; neither ${notice.upstream} nor the gateway was updated:\n${notice.output}`;
     }
     case 'readbackFailed': {
       return 'forward result unknown (reading back also failed): git fetch later to check, do not push again right away';
     }
     case 'forwardUnknown': {
-      return `forward result unknown (GitHub currently differs from the target; the original request may take effect later): git fetch later to check, do not push again right away\n${notice.output}`;
+      return `forward result unknown (${notice.upstream} currently differs from the target; the original request may take effect later): git fetch later to check, do not push again right away\n${notice.output}`;
     }
   }
 }
@@ -127,13 +148,24 @@ function renderTarget(issue: TargetIssue): string {
   }
 }
 
-function renderLease(issue: LeaseIssue): string {
+function renderGitlabRule(issue: GitlabRuleIssue): string {
+  switch (issue.code) {
+    case 'tagRefused': {
+      return `${issue.project} is in deny_tags, the gateway does not push tags (${issue.ref}): create the tag on the GitLab page, or push it with your own credentials`;
+    }
+    case 'autoMergeRefused': {
+      return `${issue.project} is not in allow_auto_merge, push option ${issue.option.trim()} is refused: drop it and push again, merge on the GitLab page`;
+    }
+  }
+}
+
+function renderLease(issue: LeaseIssue, upstream: string): string {
   switch (issue.code) {
     case 'refAlreadyExists': {
-      return `${issue.ref} already exists on GitHub (${issue.current.slice(0, 8)}), the gateway cache is behind: stop what you are doing, git pull --rebase, then push again`;
+      return `${issue.ref} already exists on ${upstream} (${issue.current.slice(0, 8)}), the gateway cache is behind: stop what you are doing, git pull --rebase, then push again`;
     }
     case 'staleBase': {
-      return `${issue.ref} on GitHub is ${issue.current ?? '(does not exist)'}, not the ${issue.base.slice(0, 8)} you based on: stop what you are doing, git pull --rebase, then push again`;
+      return `${issue.ref} on ${upstream} is ${issue.current ?? '(does not exist)'}, not the ${issue.base.slice(0, 8)} you based on: stop what you are doing, git pull --rebase, then push again`;
     }
   }
 }

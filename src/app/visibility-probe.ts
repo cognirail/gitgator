@@ -7,7 +7,7 @@ export type Sleep = (milliseconds: number) => Promise<void>;
 const RETRY_WAITS_MS = [0, 1000, 2000, 4000] as const;
 
 export async function probeVisibility(
-  api: GithubApi,
+  api: Pick<GithubApi, 'getRepository'>,
   slug: string,
   sleep: Sleep,
 ): Promise<Visibility> {

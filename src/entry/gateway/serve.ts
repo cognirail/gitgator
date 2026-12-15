@@ -2,11 +2,14 @@
 import path from 'node:path';
 
 import { FetchGithubApi } from '../../adapter/fetch-github-api.ts';
+import { FetchGitlabApi } from '../../adapter/fetch-gitlab-api.ts';
 import { runWithInheritedStdio } from '../../adapter/inherited-process.ts';
 import { ProcessCacheGit } from '../../adapter/process-cache-git.ts';
 import { AUTH_HEADER_FILE, GatewayCheck } from '../../app/gateway-check.ts';
-import { Serve, UPSTREAM_REF_PREFIX } from '../../app/serve.ts';
+import { Serve } from '../../app/serve.ts';
 import { isHealthy } from '../../domain/gateway-check-report.ts';
+import { GITLAB_CREDENTIALS, gitlabCredentialConfig } from '../../domain/gitlab.ts';
+import type { GitlabTokenSelf } from '../../port/gitlab-api.ts';
 
 import { loadInstallation, type Installation } from './installation.ts';
 
@@ -29,6 +32,23 @@ async function check(installation: Installation, args: readonly string[]): Promi
     git: new ProcessCacheGit(config.git, installation.gitEnv, installation.runner),
     githubWith: (header): FetchGithubApi =>
       new FetchGithubApi(config.apiBase, header, installation.fileSystem, fetch),
+    gitlabHosts: async (): Promise<readonly string[]> => {
+      const hosts = await installation.policy.loadGitlabHosts();
+      if (!hosts.ok) {
+        throw new Error(catalog.gatewayNotice(hosts.notice));
+      }
+      return hosts.value;
+    },
+    gitlabTokenSelf: (host): Promise<GitlabTokenSelf> =>
+      new FetchGitlabApi(
+        {
+          apiBase: config.gitlabApiBase,
+          host,
+          credentialsFile: path.join(config.home, GITLAB_CREDENTIALS),
+        },
+        installation.fileSystem,
+        fetch,
+      ).getTokenSelf(),
   }).run();
   process.stdout.write(`${catalog.gatewayCheck(report).join('\n')}\n`);
   return isHealthy(report) ? 0 : 1;
@@ -38,12 +58,17 @@ async function serve(installation: Installation, args: readonly string[]): Promi
   const { catalog, config } = installation;
   const header = path.join(config.home, AUTH_HEADER_FILE);
   const github = new FetchGithubApi(config.apiBase, header, installation.fileSystem, fetch);
+  const gitlabEnv = {
+    ...installation.gitEnv,
+    ...gitlabCredentialConfig(path.join(config.home, GITLAB_CREDENTIALS)),
+  };
   const outcome = await new Serve({
     config,
     verifyChain: installation.verifyChain,
     inspector: installation.inspector,
     fileSystem: installation.fileSystem,
     git: new ProcessCacheGit(config.git, installation.gitEnv, installation.runner),
+    gitlabGit: new ProcessCacheGit(config.git, gitlabEnv, installation.runner),
     github,
     policy: installation.policy,
     sleep,
@@ -59,19 +84,11 @@ async function serve(installation: Installation, args: readonly string[]): Promi
     }
     case 'receivePack': {
       process.stderr.write(outcome.notices.map((notice) => catalog.warning(notice)).join(''));
-      const env = {
-        ...installation.gitEnv,
-        GITGATOR_SLUG: outcome.repository.slug,
-        GITGATOR_NAME: `${outcome.repository.owner}/${outcome.repository.name}`,
-      };
-      const hideUpstream = `receive.hideRefs=${UPSTREAM_REF_PREFIX.replace(/\/$/, '')}`;
+      const configArgs = outcome.receiveConfig.flatMap((entry) => ['-c', entry]);
       return runWithInheritedStdio(
         config.git,
-        ['-c', hideUpstream, 'receive-pack', outcome.repositoryPath],
-        {
-          cwd: '/',
-          env,
-        },
+        [...configArgs, 'receive-pack', outcome.repositoryPath],
+        { cwd: '/', env: { ...installation.gitEnv, ...outcome.hookEnv } },
       );
     }
   }

@@ -6,6 +6,7 @@ import { isHealthy } from '../domain/gateway-check-report.ts';
 import type { ChainIssue } from '../domain/trust-chain.ts';
 import type { CacheGit } from '../port/cache-git.ts';
 import type { GithubApi, UserLookup } from '../port/github-api.ts';
+import type { GitlabTokenSelf } from '../port/gitlab-api.ts';
 import { MemoryFileSystem } from '../testing/memory-file-system.ts';
 import { MemoryPathInspector, type MemoryPathEntry } from '../testing/memory-path-inspector.ts';
 
@@ -26,6 +27,8 @@ const CONFIG: GatewayConfig = {
   log: '/var/log/gitgator/push.jsonl',
   isServeViaSudo: true,
   security: '/usr/bin/security',
+  gitlabUpstreamBase: 'https://',
+  gitlabApiBase: 'https://',
 };
 
 /** 自检只读 hooksPath；其余操作被调用即测试失败 */
@@ -72,6 +75,7 @@ interface Setup {
   readonly hooks?: Readonly<Record<string, string>>;
   readonly users?: Readonly<Record<string, UserLookup>>;
   readonly chain?: readonly ChainIssue[];
+  readonly gitlab?: Readonly<Record<string, GitlabTokenSelf>>;
 }
 
 const OK_USER: UserLookup = { ok: true, scopes: 'repo, workflow' };
@@ -104,6 +108,10 @@ function check(setup: Setup): {
       fileSystem,
       git: git,
       githubWith,
+      gitlabHosts: (): Promise<readonly string[]> =>
+        Promise.resolve(Object.keys(setup.gitlab ?? {})),
+      gitlabTokenSelf: (host): Promise<GitlabTokenSelf> =>
+        Promise.resolve(setup.gitlab?.[host] ?? { kind: 'missing' }),
     }),
     fileSystem,
     git,
@@ -125,6 +133,7 @@ void test('全部正常', async () => {
     unpinnedRepositories: [],
     token: 'ok',
     pendingRevoke: 0,
+    gitlabTokens: [],
   });
   assert.equal(isHealthy(report), true);
 });
@@ -171,6 +180,10 @@ void test('写令牌：头文件不在、认证失败、scope 不对', async () 
     githubWith: (): never => {
       throw new Error('must not ask GitHub without a header');
     },
+    gitlabHosts: (): Promise<readonly string[]> => Promise.resolve([]),
+    gitlabTokenSelf: (): never => {
+      throw new Error('no GitLab hosts');
+    },
   });
   const absent = await noHeader.run();
   assert.ok(absent.kind === 'complete');
@@ -199,4 +212,29 @@ void test('待吊销的旧令牌：401 才删记录，其余（含网络错误�
   assert.equal(fileSystem.hasFile(revoked), false);
   assert.equal(fileSystem.hasFile(alive), true);
   assert.equal(fileSystem.hasFile(offline), true);
+});
+
+function found(scopes: readonly string[], isActive = true): GitlabTokenSelf {
+  return { kind: 'found', isActive, scopes };
+}
+
+void test('GitLab 写令牌：每个 gitlab_hosts 主机各判一次，scope 必须恰为 read_api, write_repository 且未停用', async () => {
+  const report = await check({
+    gitlab: {
+      'a.example.com': found(['write_repository', 'read_api']),
+      'b.example.com': found(['api', 'read_api', 'write_repository']),
+      'c.example.com': found(['read_api', 'write_repository'], false),
+      'd.example.com': { kind: 'missing' },
+      'e.example.com': { kind: 'rejected' },
+    },
+  }).check.run();
+  assert.ok(report.kind === 'complete');
+  assert.deepEqual(report.gitlabTokens, [
+    { host: 'a.example.com', state: 'ok' },
+    { host: 'b.example.com', state: 'wrongScopes' },
+    { host: 'c.example.com', state: 'rejected' },
+    { host: 'd.example.com', state: 'missing' },
+    { host: 'e.example.com', state: 'rejected' },
+  ]);
+  assert.equal(isHealthy(report), false);
 });

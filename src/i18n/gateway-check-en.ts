@@ -47,5 +47,27 @@ export function renderGatewayCheckEn(report: GatewayCheckReport): readonly strin
       : [
           `FAIL ${String(report.pendingRevoke)} old write tokens are still valid: delete the old gitgator at https://github.com/settings/tokens`,
         ]),
+    ...report.gitlabTokens
+      .filter((token): token is GitlabTokenFailure => token.state !== 'ok')
+      .map(({ host, state }) => `FAIL ${renderGitlabToken(host, state)}`),
   ];
+}
+
+interface GitlabTokenFailure {
+  readonly host: string;
+  readonly state: Exclude<TokenState, 'ok'>;
+}
+
+function renderGitlabToken(host: string, state: Exclude<TokenState, 'ok'>): string {
+  switch (state) {
+    case 'missing': {
+      return `the gateway credentials file has no GitLab write token for ${host}`;
+    }
+    case 'rejected': {
+      return `GitLab write token for ${host} failed authentication or is inactive`;
+    }
+    case 'wrongScopes': {
+      return `GitLab write token for ${host} must have exactly the scopes read_api, write_repository`;
+    }
+  }
 }

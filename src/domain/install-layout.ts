@@ -48,4 +48,6 @@ export const PRODUCTION_GATEWAY_CONFIG: GatewayConfig = {
   log: '/var/log/gitgator/push.jsonl',
   isServeViaSudo: true,
   security: '/usr/bin/security',
+  gitlabUpstreamBase: 'https://',
+  gitlabApiBase: 'https://',
 };

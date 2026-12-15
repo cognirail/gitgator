@@ -1,6 +1,8 @@
-// 网关判决与转推（gitgator 身份、在缓存裸仓里跑）：a 快照与租约 → b 提交身份 → c 内容扫描 → d 原子转推 → e 结果不明时读回对账。
-// a–c 任一不过时 GitHub 未动；日志记仓、ref、提交数、判决与停在哪一段、命中类别与位置、可见性、转推结果、耗时。
+// 网关判决与转推（gitgator 身份、在缓存裸仓里跑）：a 快照与租约 → b 提交身份（GitLab 换成 tag 与 push option 判据）→ c 内容扫描 → d 原子转推 → e 结果不明时读回对账。
+// a–c 任一不过时上游未动；日志记仓、ref、提交数、判决与停在哪一段、命中类别与位置、可见性、转推结果、耗时。
 import type { GatewayNotice, ReportedHit, Visibility } from '../domain/gateway-notice.ts';
+import { GITHUB_HOST } from '../domain/github.ts';
+import { checkGitlabPush, type GitlabProject } from '../domain/gitlab.ts';
 import {
   countLogLines,
   findIdentityMismatches,
@@ -23,20 +25,24 @@ import type { GatewayPolicy } from './gateway-policy.ts';
 import type { ContentHit, PushScanner } from './push-scanner.ts';
 import { probeVisibility, type Sleep } from './visibility-probe.ts';
 
-export type Stage = 'snapshot' | 'identity' | 'scan' | 'forward' | 'readback' | 'done';
+export type Stage = 'snapshot' | 'identity' | 'rules' | 'scan' | 'forward' | 'readback' | 'done';
 export type ForwardResult = 'ok' | 'ok-readback' | 'rejected' | 'unknown' | '';
 
 export interface PreReceiveRequest {
   readonly slug: string;
-  /** 原大小写的 owner/repo，只用于显示 */
+  /** 原大小写的 owner/repo（GitLab 是项目路径），只用于显示 */
   readonly displayName: string;
   readonly upstreamUrl: string;
   readonly input: string;
+  /** GitLab 项目与客户端带来的 push options；没有即 GitHub */
+  readonly gitlab?: { readonly project: GitlabProject; readonly pushOptions: readonly string[] };
 }
 
 export interface PreReceiveOutcome {
   readonly isAllowed: boolean;
   readonly notices: readonly GatewayNotice[];
+  /** 转推成功时上游回给推送者的话（GitLab 的 MR 链接），去掉了 remote: 前缀 */
+  readonly relay?: string;
   /** 空推送不写日志 */
   readonly audit: PushLogRecord | undefined;
 }
@@ -44,7 +50,7 @@ export interface PreReceiveOutcome {
 export interface PreReceiveDependencies {
   readonly git: GatewayGit;
   readonly scanner: PushScanner;
-  readonly github: GithubApi;
+  readonly github: Pick<GithubApi, 'getRepository'>;
   readonly policy: GatewayPolicy;
   readonly sleep: Sleep;
   readonly now: () => number;
@@ -67,17 +73,26 @@ export class PreReceive {
     const { git } = this.dependencies;
     const snapshotText = await git.listRemoteRefs(run.request.upstreamUrl);
     if (snapshotText === undefined) {
-      return run.deny({ code: 'snapshotFailed', slug: run.request.slug }, this.dependencies.now());
+      return run.deny(
+        { code: 'snapshotFailed', slug: run.request.slug, upstream: run.upstream },
+        this.dependencies.now(),
+      );
     }
     const snapshot = parseRefSnapshot(snapshotText);
     const lease = planForward(updates, snapshot);
     if (!lease.ok) {
-      return run.deny({ code: 'lease', issue: lease.issue }, this.dependencies.now());
+      return run.deny(
+        { code: 'lease', issue: lease.issue, upstream: run.upstream },
+        this.dependencies.now(),
+      );
     }
-    run.stage = 'identity';
-    const identity = await this.checkIdentity(run, updates);
-    if (identity !== undefined) {
-      return run.deny(identity, this.dependencies.now());
+    run.stage = run.request.gitlab === undefined ? 'identity' : 'rules';
+    const checked =
+      run.request.gitlab === undefined
+        ? await this.checkIdentity(run, updates)
+        : await this.checkGitlabRules(run, updates, run.request.gitlab);
+    if (checked !== undefined) {
+      return run.deny(checked, this.dependencies.now());
     }
     run.stage = 'scan';
     const scan = await this.scan(run, updates, snapshot.values().toArray());
@@ -113,13 +128,38 @@ export class PreReceive {
     return undefined;
   }
 
+  /** GitLab 不校验提交身份（那条规则是 GitHub noreply 身份），只按项目规则判 tag 与自动合并；提交数照记 */
+  private async checkGitlabRules(
+    run: PushRun,
+    updates: readonly RefUpdate[],
+    gitlab: NonNullable<PreReceiveRequest['gitlab']>,
+  ): Promise<GatewayNotice | undefined> {
+    const rules = await this.dependencies.policy.loadGitlabRules();
+    if (!rules.ok) {
+      return rules.notice;
+    }
+    const references = updates.map((update) => update.ref);
+    const issue = checkGitlabPush(gitlab.project, references, gitlab.pushOptions, rules.value);
+    if (issue !== undefined) {
+      return { code: 'gitlabRule', issue };
+    }
+    for (const { newOid } of updates) {
+      if (!isZeroOid(newOid)) {
+        run.commits += countLogLines(
+          (await this.dependencies.git.listNewCommitIdentities(newOid)) ?? '',
+        );
+      }
+    }
+    return undefined;
+  }
+
   private async scan(
     run: PushRun,
     updates: readonly RefUpdate[],
     knownOids: readonly string[],
   ): Promise<GatewayNotice | undefined> {
     const { policy, github, sleep, scanner } = this.dependencies;
-    const repositoryId = `github.com/${run.request.slug}`;
+    const repositoryId = `${run.host}/${run.request.slug}`;
     const keywordRules = await policy.loadKeywordRules();
     if (!keywordRules.ok) {
       return keywordRules.notice;
@@ -128,7 +168,9 @@ export class PreReceive {
     if (!allowEntries.ok) {
       return allowEntries.notice;
     }
-    run.visibility = await probeVisibility(github, run.request.slug, sleep);
+    // GitLab 按原大小写的路径问：项目路径查找不保证忽略大小写
+    const probed = run.request.gitlab === undefined ? run.request.slug : run.request.displayName;
+    run.visibility = await probeVisibility(github, probed, sleep);
     // 扫描器抛错由 run 统一按拒推处理
     const report = await scanner.scan(updates, knownOids, {
       rules: selectRules(keywordRules.value, run.visibility === 'private'),
@@ -141,7 +183,7 @@ export class PreReceive {
     return {
       code: 'scanBlocked',
       verdict: {
-        repository: maskSecrets(`github.com/${run.request.displayName}`),
+        repository: maskSecrets(`${run.host}/${run.request.displayName}`),
         visibility: run.visibility,
         hits: report.hits.map((hit) => toReportedHit(hit)),
         unreadableLfs: report.unreadableLfs.map((item) => ({
@@ -159,14 +201,19 @@ export class PreReceive {
     plan: ForwardPlan,
   ): Promise<PreReceiveOutcome | undefined> {
     const { git } = this.dependencies;
-    const pushed = await git.push(run.request.upstreamUrl, plan.leases, plan.refspecs);
+    const pushOptions = run.request.gitlab?.pushOptions ?? [];
+    const pushed = await git.push(run.request.upstreamUrl, plan.leases, plan.refspecs, pushOptions);
     if (pushed.exitCode === 0) {
       run.forward = 'ok';
+      run.relay = remoteLines(pushed.output);
       return undefined;
     }
     if (isDefiniteRejection(pushed.output)) {
       run.forward = 'rejected';
-      return run.deny({ code: 'githubRejected', output: pushed.output }, this.dependencies.now());
+      return run.deny(
+        { code: 'upstreamRejected', upstream: run.upstream, output: pushed.output },
+        this.dependencies.now(),
+      );
     }
     run.stage = 'readback';
     run.forward = 'unknown';
@@ -178,7 +225,10 @@ export class PreReceive {
       run.forward = 'ok-readback';
       return undefined;
     }
-    return run.deny({ code: 'forwardUnknown', output: pushed.output }, this.dependencies.now());
+    return run.deny(
+      { code: 'forwardUnknown', upstream: run.upstream, output: pushed.output },
+      this.dependencies.now(),
+    );
   }
 
   async run(request: PreReceiveRequest): Promise<PreReceiveOutcome> {
@@ -212,16 +262,26 @@ class PushRun {
   forward: ForwardResult = '';
   visibility: Visibility | undefined;
   logHits: readonly string[] = [];
+  relay = '';
+  /** allow 清单与报告里的仓前缀 */
+  readonly host: string;
+  /** 拒因里的上游名 */
+  readonly upstream: string;
 
   constructor(request: PreReceiveRequest, startedAt: number) {
     this.request = request;
     this.startedAt = startedAt;
+    this.host = request.gitlab?.project.host ?? GITHUB_HOST;
+    this.upstream = request.gitlab?.project.host ?? 'GitHub';
   }
 
   private audit(verdict: 'allow' | 'deny', now: number): PushLogRecord {
     return {
       route: 'gateway',
-      repo: this.request.displayName,
+      repo:
+        this.host === GITHUB_HOST
+          ? this.request.displayName
+          : `${this.host}/${this.request.displayName}`,
       verdict,
       stage: this.stage,
       commits: this.commits,
@@ -236,12 +296,26 @@ class PushRun {
 
   allow(now: number): PreReceiveOutcome {
     this.stage = 'done';
-    return { isAllowed: true, notices: [], audit: this.audit('allow', now) };
+    return {
+      isAllowed: true,
+      notices: [],
+      audit: this.audit('allow', now),
+      ...(this.relay === '' ? {} : { relay: this.relay }),
+    };
   }
 
   deny(notice: GatewayNotice, now: number): PreReceiveOutcome {
     return { isAllowed: false, notices: [notice], audit: this.audit('deny', now) };
   }
+}
+
+/** 上游经 remote: 回的行（MR 链接等），去掉前缀；pre-receive 的 stderr 到客户端会再被加上一层 remote: */
+function remoteLines(output: string): string {
+  return output
+    .split('\n')
+    .filter((line) => line.startsWith('remote:'))
+    .map((line) => `${line.slice('remote:'.length).trimStart()}\n`)
+    .join('');
 }
 
 /** 日志只记类别与位置：关键字不记词本身 */

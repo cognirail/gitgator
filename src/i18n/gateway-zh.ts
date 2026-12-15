@@ -1,4 +1,11 @@
-import type { GatewayNotice, ScanVerdict } from '../domain/gateway-notice.ts';
+import {
+  isPreReceiveNotice,
+  type GatewayNotice,
+  type PreReceiveNotice,
+  type ScanVerdict,
+  type ServeNotice,
+} from '../domain/gateway-notice.ts';
+import type { GitlabRuleIssue } from '../domain/gitlab.ts';
 import type { LeaseIssue } from '../domain/receive.ts';
 import type { TargetIssue } from '../domain/gateway-target.ts';
 
@@ -20,6 +27,10 @@ const SCAN_WORDS: ScanVerdictWords = {
 };
 
 export function renderGatewayNoticeZh(notice: GatewayNotice): string {
+  return isPreReceiveNotice(notice) ? renderPreReceiveZh(notice) : renderServeZh(notice);
+}
+
+function renderServeZh(notice: ServeNotice): string {
   switch (notice.code) {
     case 'usageCheck': {
       return 'check 不收参数';
@@ -55,7 +66,10 @@ export function renderGatewayNoticeZh(notice: GatewayNotice): string {
       return `${notice.repository} 的 core.hooksPath 未钉到 ${notice.hooks}`;
     }
     case 'refreshFailed': {
-      return `从 GitHub 刷新 ${notice.slug} 的缓存失败（网络？仓不存在？），未推送`;
+      return `从 ${notice.upstream} 刷新 ${notice.slug} 的缓存失败（网络？仓不存在？令牌无权？），未推送`;
+    }
+    case 'gitlabTokenMissing': {
+      return `网关凭据文件 ${notice.file} 里没有 ${notice.host} 的写令牌：按 manual「GitLab」节放好令牌后再推`;
     }
     case 'upstreamClearFailed': {
       return `清 ${notice.slug} 的 refs/upstream 失败，未推送`;
@@ -66,6 +80,11 @@ export function renderGatewayNoticeZh(notice: GatewayNotice): string {
     case 'forkFetchFailed': {
       return `取 fork 上游 ${notice.parent} 失败：本次不豁免上游提交的身份校验`;
     }
+  }
+}
+
+function renderPreReceiveZh(notice: PreReceiveNotice): string {
+  switch (notice.code) {
     case 'slugMissing': {
       return '没拿到网关入口传下的仓标识：只经网关入口推送';
     }
@@ -76,10 +95,13 @@ export function renderGatewayNoticeZh(notice: GatewayNotice): string {
       return 'receive 输入格式异常';
     }
     case 'snapshotFailed': {
-      return `读不到 GitHub 上 ${notice.slug} 的 refs，未转推`;
+      return `读不到 ${notice.upstream} 上 ${notice.slug} 的 refs，未转推`;
     }
     case 'lease': {
-      return renderLease(notice.issue);
+      return renderLease(notice.issue, notice.upstream);
+    }
+    case 'gitlabRule': {
+      return renderGitlabRule(notice.issue);
     }
     case 'identityLogFailed': {
       return `查 ${notice.ref} 的新提交失败，未推送`;
@@ -102,14 +124,14 @@ export function renderGatewayNoticeZh(notice: GatewayNotice): string {
     case 'scanBlocked': {
       return renderScan(notice.verdict);
     }
-    case 'githubRejected': {
-      return `GitHub 拒收，GitHub 与网关都未更新：\n${notice.output}`;
+    case 'upstreamRejected': {
+      return `${notice.upstream} 拒收，${notice.upstream} 与网关都未更新：\n${notice.output}`;
     }
     case 'readbackFailed': {
       return '转推结果未知（读回也失败）：稍后 git fetch 核对，不要直接重推';
     }
     case 'forwardUnknown': {
-      return `转推结果未知（GitHub 当前与目标不一致，原请求可能稍后生效）：稍后 git fetch 核对，不要直接重推\n${notice.output}`;
+      return `转推结果未知（${notice.upstream} 当前与目标不一致，原请求可能稍后生效）：稍后 git fetch 核对，不要直接重推\n${notice.output}`;
     }
   }
 }
@@ -125,13 +147,24 @@ function renderTarget(issue: TargetIssue): string {
   }
 }
 
-function renderLease(issue: LeaseIssue): string {
+function renderGitlabRule(issue: GitlabRuleIssue): string {
+  switch (issue.code) {
+    case 'tagRefused': {
+      return `${issue.project} 在 deny_tags 里，网关不推 tag（${issue.ref}）：tag 在 GitLab 页面上建，或经你自己的凭据推`;
+    }
+    case 'autoMergeRefused': {
+      return `${issue.project} 不在 allow_auto_merge 里，不接受 push option ${issue.option.trim()}：去掉它再推，合并在 GitLab 页面上点`;
+    }
+  }
+}
+
+function renderLease(issue: LeaseIssue, upstream: string): string {
   switch (issue.code) {
     case 'refAlreadyExists': {
-      return `${issue.ref} 在 GitHub 上已存在（${issue.current.slice(0, 8)}），网关缓存落后：先停下当前操作，git pull --rebase 后再推`;
+      return `${issue.ref} 在 ${upstream} 上已存在（${issue.current.slice(0, 8)}），网关缓存落后：先停下当前操作，git pull --rebase 后再推`;
     }
     case 'staleBase': {
-      return `${issue.ref} 在 GitHub 上是 ${issue.current ?? '（不存在）'}，不是你基于的 ${issue.base.slice(0, 8)}：先停下当前操作，git pull --rebase 后再推`;
+      return `${issue.ref} 在 ${upstream} 上是 ${issue.current ?? '（不存在）'}，不是你基于的 ${issue.base.slice(0, 8)}：先停下当前操作，git pull --rebase 后再推`;
     }
   }
 }

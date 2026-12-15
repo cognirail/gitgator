@@ -1,5 +1,5 @@
 // 端到端测试用的安装目录：src 拷贝 + conf + policy + 启动器（解释器是跑测试的 node），不经 sudo、不校验执行链。
-// 上游是本地 file:// 裸仓；GitHub API 由调用方起一个本机替身，把地址传进来。
+// 上游是本地 file:// 裸仓（GitLab 的在 gitlab/<主机>/<项目路径>.git）；GitHub 与 GitLab API 由调用方起一个本机替身，把地址传进来。
 import { chmodSync, cpSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
@@ -23,6 +23,10 @@ export interface InstallOptions {
   readonly refuseRemoteHosts?: string;
   /** 策略里的 owners，默认 Halo */
   readonly owners?: readonly string[];
+  /** 下面三份 GitLab 规则，一行一项；默认都为空 */
+  readonly gitlabHosts?: string;
+  readonly denyTags?: string;
+  readonly allowAutoMerge?: string;
 }
 
 /** isEnvCleared：与生产的 gitgator-serve 一样经 env -i 启动解释器 */
@@ -50,6 +54,8 @@ export function installGateway(fixture: GitFixture, options: InstallOptions): In
     log,
     isServeViaSudo: false,
     security: '/usr/bin/security',
+    gitlabUpstreamBase: `file://${root}/gitlab/`,
+    gitlabApiBase: `${options.apiBase}/`,
   });
   writeFileSync(path.join(library, GATEWAY_CONFIG_FILE), config);
   mkdirSync(path.join(library, 'policy'));
@@ -60,6 +66,9 @@ export function installGateway(fixture: GitFixture, options: InstallOptions): In
     allow: '',
     pass_hosts: options.passHosts ?? '',
     refuse_remote_hosts: options.refuseRemoteHosts ?? '',
+    gitlab_hosts: options.gitlabHosts ?? '',
+    deny_tags: options.denyTags ?? '',
+    allow_auto_merge: options.allowAutoMerge ?? '',
   };
   for (const [name, text] of Object.entries(policy)) {
     writeFileSync(path.join(library, 'policy', name), text);

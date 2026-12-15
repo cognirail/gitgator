@@ -17,6 +17,8 @@ export interface FakeGithubOptions {
   readonly forbiddenOwners?: ReadonlySet<string>;
   /** 已转让的仓：键是旧 owner/repo（小写），值是 API 重定向后报出的新 full_name；测试可中途增删 */
   readonly transferred?: ReadonlyMap<string, string>;
+  /** GitLab 项目：键是 <主机>/<项目路径>（小写），值是 visibility；请求 /<主机>/api/v4/projects/<编码后的路径> */
+  readonly gitlabProjects?: ReadonlyMap<string, string>;
 }
 
 export interface FakeGithubApi {
@@ -25,6 +27,8 @@ export interface FakeGithubApi {
   readonly created: readonly string[];
   /** 收到过的 Authorization 头 */
   readonly authorizations: readonly string[];
+  /** 收到过的 PRIVATE-TOKEN 头（GitLab） */
+  readonly gitlabTokens: readonly string[];
   close(): void;
 }
 
@@ -40,6 +44,7 @@ interface State {
   readonly created: string[];
   readonly forbiddenOwners: ReadonlySet<string>;
   readonly transferred: ReadonlyMap<string, string>;
+  readonly gitlabProjects: ReadonlyMap<string, string>;
 }
 
 const TOKEN_PREFIX = 'token ';
@@ -75,9 +80,24 @@ function createRepository(state: State, owner: string | undefined, body: string)
   return { status: 201, payload: { full_name: slug, private: true } };
 }
 
+/** GitLab 的 GET /<主机>/api/v4/projects/<编码后的路径>：只回 visibility；不是这条路由返回 undefined */
+function gitlabReply(state: State, request: IncomingMessage, url: string): Reply | undefined {
+  const gitlab = /^\/([^/]+)\/api\/v4\/projects\/([^/]+)$/.exec(url);
+  if (gitlab === null || request.method !== 'GET') {
+    return undefined;
+  }
+  const key = `${gitlab[1] ?? ''}/${decodeURIComponent(gitlab[2] ?? '')}`.toLowerCase();
+  const visibility = state.gitlabProjects.get(key);
+  return visibility === undefined ? NOT_FOUND : { status: 200, payload: { visibility } };
+}
+
 function reply(state: State, request: IncomingMessage, body: string): Reply {
   const user = userOf(request, state);
   const url = request.url ?? '';
+  const gitlab = gitlabReply(state, request, url);
+  if (gitlab !== undefined) {
+    return gitlab;
+  }
   if (url === '/user' && request.method === 'GET') {
     return user === undefined
       ? UNAUTHORIZED
@@ -115,12 +135,18 @@ export async function startFakeGithubApi(options: FakeGithubOptions = {}): Promi
     created: [],
     forbiddenOwners: options.forbiddenOwners ?? new Set<string>(),
     transferred: options.transferred ?? new Map<string, string>(),
+    gitlabProjects: options.gitlabProjects ?? new Map<string, string>(),
   };
   const authorizations: string[] = [];
+  const gitlabTokens: string[] = [];
   const server = createServer((request, response) => {
     void text(request).then((body) => {
       if (request.headers.authorization !== undefined) {
         authorizations.push(request.headers.authorization);
+      }
+      const gitlabToken = request.headers['private-token'];
+      if (typeof gitlabToken === 'string') {
+        gitlabTokens.push(gitlabToken);
       }
       const { status, payload, headers } = reply(state, request, body);
       response.writeHead(status, { 'content-type': 'application/json', ...headers });
@@ -138,6 +164,7 @@ export async function startFakeGithubApi(options: FakeGithubOptions = {}): Promi
     base: `http://127.0.0.1:${String(address.port)}`,
     created: state.created,
     authorizations,
+    gitlabTokens,
     close: (): void => {
       server.close();
     },

@@ -43,13 +43,14 @@ gitgator install
 
 新 clone 的仓、已有的仓都不用做任何事，照常 `git push` / `git pull`。
 
-| 推往哪                                  | 怎么走                           |
-| --------------------------------------- | -------------------------------- |
-| github.com，owner 在 `owners` 里        | 经网关扫描后转推                 |
-| github.com，owner 不在 `owners` 里      | 拒绝                             |
-| `pass_hosts` 里的 host                  | 原样放行，用你原有的凭据，不扫描 |
-| 其他 host                               | 拒绝，提示加进 `pass_hosts`      |
-| 本地路径（`/path/repo.git`、`file://`） | 不改写、不拦                     |
+| 推往哪                                  | 怎么走                                      |
+| --------------------------------------- | ------------------------------------------- |
+| github.com，owner 在 `owners` 里        | 经网关扫描后转推                            |
+| github.com，owner 不在 `owners` 里      | 拒绝                                        |
+| `gitlab_hosts` 里的 host                | 经网关判 tag 与自动合并、扫描后转推（§6.5） |
+| `pass_hosts` 里的 host                  | 原样放行，用你原有的凭据，不扫描            |
+| 其他 host                               | 拒绝，提示加进 `pass_hosts`                 |
+| 本地路径（`/path/repo.git`、`file://`） | 不改写、不拦                                |
 
 拉取（fetch / pull / clone）不经网关：`git@github.com:` 地址经全局 `insteadOf` 改走 HTTPS，`git-credential-gitgator` 按请求路径的 owner 从 Keychain 取只读令牌。
 
@@ -94,6 +95,9 @@ gitgator install
 | `转推结果未知（…）：稍后 git fetch 核对，不要直接重推`                                                                                                                       | 转推后读回对不上或读不回                         | **不要直接重推**：先 `git fetch` 看 GitHub 上是否已生效                                                                                   |
 | `执行链校验未过（跑 gitgator doctor 看明细）` / `网关部件缺失或为空：…`                                                                                                      | 网关会执行或读入的文件被改得非 root 可写，或缺了 | `gitgator doctor` 看是哪个路径                                                                                                            |
 | `关键字表第 N 行：word: 后面是空的，写成 word:<词>` / `allow 第 N 行要三列：<仓> <路径通配> <规则通配>` / `读不到网关规则文件 …`                                             | 已激活的规则文件坏了                             | 改 `~/.config/gitgator/` 下对应文件后 `gitgator update`                                                                                   |
+| `<项目> 在 deny_tags 里，网关不推 tag（<ref>）：…`                                                                                                                           | 往部署类项目推 tag                               | tag 在 GitLab 页面上建，或经你自己的凭据推                                                                                                |
+| `<项目> 不在 allow_auto_merge 里，不接受 push option <选项>：…`                                                                                                              | 建 MR 时带了「流水线通过后自动合并」             | 去掉该 `-o` 重推，合并在 GitLab 页面上点                                                                                                  |
+| `网关凭据文件 … 里没有 <host> 的写令牌：…`                                                                                                                                   | 没放 GitLab 写令牌                               | 按 §6.5 放好                                                                                                                              |
 | `网关内部出错，按拦截处理：…`                                                                                                                                                | 网关意外异常                                     | 附原文报 issue；`gitgator doctor`                                                                                                         |
 
 不中断推送、只提示的两句：`查 <仓> 是否 fork 没拿到 200（…）：本次不豁免上游提交的身份校验`、`取 fork 上游 <仓> 失败：本次不豁免上游提交的身份校验`。fork 仓里 GitHub 上游已有的提交平时不查身份，这两种情况下照查。
@@ -152,6 +156,9 @@ gitgator install
 | `canary`              | 安装第 5 步自动写                                                                                    | 每个 owner 至多一个私有 canary 仓（`owner/repo`），owner 必须在 `owners` 里                                                                                                      |
 | `scan_root`           | 可选                                                                                                 | 找本地仓的起点（往下 5 层），`~` 或绝对路径，默认 `~`                                                                                                                            |
 | `refuse_remote_hosts` | 可选                                                                                                 | 同时有 GitHub 与这些 host remote 的仓拒推 GitHub（防手滑）                                                                                                                       |
+| `gitlab_hosts`        | 可选                                                                                                 | 经网关写的 GitLab host，空格分隔，只收精确 host；同一个 host 不要再写进 `pass_hosts`（§6.5）                                                                                     |
+| `deny_tags`           | 可选                                                                                                 | 拒推 tag 的项目，空格分隔，`<host>/<路径通配>`（通配同 allow 清单），host 必须在 `gitlab_hosts` 里；对 tag 的新建、移动、删除都拒                                                |
+| `allow_auto_merge`    | 可选                                                                                                 | 允许带「流水线通过后自动合并」push option 的项目，写法同 `deny_tags`；不写即所有项目都拒                                                                                         |
 | `source`              | 安装第 1–3 步结束时，以及在源码 checkout 里跑 `update` / 一键 `install` 激活成功后自动写（同值不写） | 本仓（gitGator 源码 checkout）的绝对路径；装好后的 `gitgator` 从这里导出版本                                                                                                     |
 
 ### 6.2 关键字表
@@ -183,6 +190,18 @@ helper 和网关只读固定入口下已激活的那份规则，改 `~/.config/g
 
 - **一步改规则**：`gitgator allow add …`、`gitgator keywords add …`、`gitgator pass add …` 校验格式、写进你的文件（已有同一条就不重复写），再从已装版本照拷代码、换上新规则组一份暂存目录（不碰源码仓也不碰 npm），展示已装提交，确认后 sudo 激活（`--rules-only`：root 核对只有 `policy/` 变了）。不带 `add` 列出每条是否已生效（`✓` / `✗`）。`allow add` 可加 `-m <说明>`，写成带日期的注释。
 - **其他改动**（`owners`、`identity`、`lang`、`refuse_remote_hosts`、手改的文件，或升级 gitGator 本身）：`gitgator update`，导出 HEAD（或 `gitgator update <rev>` 指定提交）连同你的规则，展示提交与说明首行，确认后 sudo 激活（不打 diff：终端里读不了；哈希由 root 复算比对）。从 npm 包装的：先 `npm update -g gitgator`，再 `gitgator update`；它从 registry 重新下载这一版、核对 sha512 后导出，确认页多一个版本号，不收 `<rev>`。
+
+### 6.5 GitLab 写网关
+
+`gitlab_hosts` 里的 host 和 github.com 一样经网关：推送经 sudo 进网关，按项目判 tag 与自动合并，扫描新增内容（可见性用 GitLab API 的 `visibility`：只有 `public` 再查关键字，`internal` / `private` 只查密钥格式，查不到按公开），全过才用 gitgator 名下的令牌带着原样的 push options `git push --atomic` 转推。不校验提交身份（`identity` 是 GitHub noreply 身份）。拉取不经网关，照旧用你自己的凭据。
+
+一次性准备，每个 host 一枚令牌：
+
+1. 在 GitLab 建 personal access token，scope 恰为 `read_api` + `write_repository`（不要 `api`：它能直接调写 API 合并 MR）。
+2. 在你自己的终端写进 gitgator 名下（不要经 agent，令牌不进命令行历史）：`sudo -u gitgator sh -c 'umask 077; cat >> ~/.gitlab-credentials'`，粘贴一行 `https://oauth2:<令牌>@<host>` 后 Ctrl-D。
+3. config 写 `gitlab_hosts`（以及按需的 `deny_tags` / `allow_auto_merge`），`gitgator update`；`gitgator doctor` 里网关自检会核每个 host 的令牌有效、未停用、scope 恰为这两个。
+
+建 MR 走推送：`git push -o merge_request.create -o merge_request.target=<分支> -o merge_request.title=<标题> origin <分支>`，GitLab 回的 MR 链接原样显示。不防：你账号里留着带 `api` 的 GitLab 令牌或浏览器登录态时，网关只是推荐路径，agent 直接调 API 或网页操作都能越过它。
 
 ## 7. 命令
 
