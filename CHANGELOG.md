@@ -6,9 +6,9 @@
 
 0.1.x 不能用 `gitgator update` 直接升到 0.2.0。升级时由已装的 0.1.x 写网关配置与规则，它不认识 0.2.0 新增的 GitLab 项，0.2.0 读到缺项会拒绝激活（失败即关，0.1.x 照常生效）。
 
-1. `gitgator uninstall`（[手册 §9](docs/manual.md#9-卸载)：按提示到网页删掉网关写令牌）
+1. `gitgator uninstall`（[手册 §9](https://github.com/cognirail/gitgator/blob/main/docs/manual.md#9-卸载)：按提示到网页删掉网关写令牌）
 2. `npm i -g gitgator@0.2.0`
-3. `gitgator install`，按[手册 §1](docs/manual.md#1-安装)重新走一遍（会重新建网关写令牌）
+3. `gitgator install`，按[手册 §1](https://github.com/cognirail/gitgator/blob/main/docs/manual.md#1-安装)重新走一遍（会重新建网关写令牌）
 
 卸载后到重装完成前，GitHub 推送会失败（安装时已撤掉你账号的直推授权），不会绕过网关直推。
 
