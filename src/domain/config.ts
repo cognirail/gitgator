@@ -49,14 +49,9 @@ interface ConfigValues {
 export type ConfigKey = keyof ConfigValues;
 
 export type ConfigIssue =
-  | { readonly code: 'malformedLine'; readonly line: number; readonly text: string }
+  | { readonly code: 'malformedLine'; readonly line: number }
   | { readonly code: 'unknownKey'; readonly line: number; readonly key: string }
-  | {
-      readonly code: 'invalidValue';
-      readonly line: number;
-      readonly key: ConfigKey;
-      readonly value: string;
-    }
+  | { readonly code: 'invalidValue'; readonly line: number; readonly key: ConfigKey }
   | { readonly code: 'missingRequired'; readonly keys: readonly ConfigKey[] }
   | { readonly code: 'loginNotOwner'; readonly login: string }
   | { readonly code: 'passHostMatchesGithub'; readonly pattern: string }
@@ -117,14 +112,14 @@ function applyLine(draft: Draft, line: string, lineNumber: number): ConfigIssue 
   const separator = trimmed.indexOf('=');
   const key = trimmed.slice(0, Math.max(separator, 0)).trimEnd();
   if (separator === -1 || !KEY_PATTERN.test(key)) {
-    return { code: 'malformedLine', line: lineNumber, text: line };
+    return { code: 'malformedLine', line: lineNumber };
   }
   if (!isConfigKey(key)) {
     return { code: 'unknownKey', line: lineNumber, key };
   }
   const value = trimmed.slice(separator + 1).trimStart();
   return writeValue(draft, key, value) === undefined
-    ? { code: 'invalidValue', line: lineNumber, key, value }
+    ? { code: 'invalidValue', line: lineNumber, key }
     : undefined;
 }
 
