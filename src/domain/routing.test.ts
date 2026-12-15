@@ -86,3 +86,14 @@ void test('settleSshCheck refuses ssh aliases that land on a gitlab_hosts host',
   assert.ok(route.kind === 'refuse');
   assert.equal(route.reason.code, 'sshAliasToGitlab');
 });
+
+void test('settleSshCheck treats a trailing-dot FQDN as the same host', () => {
+  const check = classifyRemote('git@gitlab.example.com:team/app', POLICY, []);
+  assert.ok(check.kind === 'sshCheck');
+  const toGitlab = settleSshCheck(check, 'code.corp.net.', POLICY.gitlabHosts);
+  assert.ok(toGitlab.kind === 'refuse');
+  assert.equal(toGitlab.reason.code, 'sshAliasToGitlab');
+  const toGithub = settleSshCheck(check, 'GitHub.com.', []);
+  assert.ok(toGithub.kind === 'refuse');
+  assert.equal(toGithub.reason.code, 'sshAliasToGithub');
+});

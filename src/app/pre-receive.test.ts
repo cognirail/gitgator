@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import type { GatewayNotice } from '../domain/gateway-notice.ts';
+import { parseGitlabProject } from '../domain/gitlab.ts';
 import type { GitObject } from '../domain/scan/git-object.ts';
 import type { GatewayGit, PushResult } from '../port/gateway-git.ts';
 import type { GithubApi, RepositoryLookup } from '../port/github-api.ts';
@@ -315,4 +316,49 @@ void test('新建分支时 GitHub 上已存在同名 ref 拒推', async () => {
   const notice = onlyNotice(outcome);
   assert.ok(notice.code === 'lease');
   assert.equal(notice.issue.code, 'refAlreadyExists');
+});
+
+const GITLAB_PROJECT = parseGitlabProject('code.example.com', 'team/app');
+const GITLAB_POLICY = { ...DEFAULT_POLICY, deny_tags: '' };
+
+function runGitlab(gateway: PreReceive): Promise<PreReceiveOutcome> {
+  assert.ok(GITLAB_PROJECT !== undefined);
+  return gateway.run({
+    slug: GITLAB_PROJECT.slug,
+    displayName: GITLAB_PROJECT.path,
+    upstreamUrl: 'https://code.example.com/team/app.git',
+    input: `${OLD} ${NEW} refs/heads/main\n`,
+    gitlab: { project: GITLAB_PROJECT, pushOptions: ['merge_request.create'] },
+  });
+}
+
+void test('GitLab：数新提交失败即拒推，不按 0 继续转推', async () => {
+  const git = new FakeGatewayGit([`${OLD}\trefs/heads/main\n`]);
+  git.identities = undefined;
+  const outcome = await runGitlab(preReceive({ git, policy: GITLAB_POLICY }).gateway);
+  assert.deepEqual(onlyNotice(outcome), { code: 'identityLogFailed', ref: 'refs/heads/main' });
+  assert.equal(git.pushes.length, 0);
+});
+
+void test('GitLab：回传给推送者的 remote: 行与拒收原文都打码', async () => {
+  const fakeKey = `AKIA${'Q'.repeat(16)}`;
+  const git = new FakeGatewayGit([`${OLD}\trefs/heads/main\n`]);
+  git.pushResult = {
+    exitCode: 0,
+    output: `remote: View merge request: https://code.example.com/team/app/-/merge_requests/1\nremote: ${fakeKey}\nDone\n`,
+  };
+  const allowed = await runGitlab(preReceive({ git, policy: GITLAB_POLICY }).gateway);
+  assert.equal(allowed.isAllowed, true);
+  assert.match(allowed.relay ?? '', /merge_requests\/1/);
+  assert.ok(!(allowed.relay ?? '').includes(fakeKey), allowed.relay);
+
+  const rejecting = new FakeGatewayGit([`${OLD}\trefs/heads/main\n`]);
+  rejecting.pushResult = {
+    exitCode: 1,
+    output: `!\trefs/heads/main\t[remote rejected] ${fakeKey}\n`,
+  };
+  const refused = await runGitlab(preReceive({ git: rejecting, policy: GITLAB_POLICY }).gateway);
+  const notice = onlyNotice(refused);
+  assert.ok(notice.code === 'upstreamRejected');
+  assert.ok(!notice.output.includes(fakeKey), notice.output);
 });
