@@ -25,7 +25,7 @@ gitGator 是为安全而做的：GitHub（以及 `gitlab_hosts` 里的主机）�
 
 ## 改动只走 worktree 分支，经 PR 合入，禁止直接推 main
 
-main 上的推送会触发 `.github/workflows/release.yml`：改了 `package.json` 就自动发 npm，发出的版本撤不回。
+main 上改了 `package.json` 或 `.github/workflows/release.yml` 的推送会触发 `.github/workflows/release.yml`：版本号未发布过、检查通过就自动发 npm，发出的版本撤不回。
 
 - 改动只在 worktree 的分支上做；源码仓主工作树停在 main，不在上面改。
 - 推自己的分支，开 PR 合入 main；不推 main，也不 `git push origin <分支>:main`。
