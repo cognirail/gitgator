@@ -7,7 +7,7 @@ import type { GatewayNotice } from '../domain/gateway-notice.ts';
 import { parseAllowList, type AllowEntry } from '../domain/scan/allow-list.ts';
 import { toByteText } from '../domain/scan/byte-text.ts';
 import { parseKeywords, type Rule } from '../domain/scan/rules.ts';
-import { FileNotFoundError, type FileSystem } from '../port/file-system.ts';
+import type { FileSystem } from '../port/file-system.ts';
 
 /** 网关推送入口要求必须在的规则文件 */
 export const GATEWAY_POLICY_FILES = ['keywords', 'allow', 'identity', 'owners'] as const;
@@ -120,18 +120,8 @@ export class GatewayPolicy {
     return this.readList('refuse_remote_hosts');
   }
 
-  /**
-   * 可以为空：空 = 没有经网关的 GitLab 主机。文件不在也按空：升级时规则由已装的旧版渲染，还没有这一份，
-   * 这时 GitLab 主机照旧走 pass_hosts，与升级前相同；其他读不到（无权限等）仍按规则不可用拒推
-   */
-  async loadGitlabHosts(): Promise<PolicyLoad<readonly string[]>> {
-    try {
-      await this.fileSystem.readBytes(this.pathOf('gitlab_hosts'));
-    } catch (error) {
-      if (error instanceof FileNotFoundError) {
-        return { ok: true, value: [] };
-      }
-    }
+  /** 可以为空：空 = 没有经网关的 GitLab 主机 */
+  loadGitlabHosts(): Promise<PolicyLoad<readonly string[]>> {
     return this.readList('gitlab_hosts');
   }
 

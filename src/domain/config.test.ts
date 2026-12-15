@@ -51,9 +51,9 @@ void test('parseConfig: a repeated key takes the last value', () => {
 
 void test('parseConfig reports line-level issues with line numbers', () => {
   assert.deepEqual(issuesOf(parseLines('no separator', 'color = red', 'lang = fr')), [
-    { code: 'malformedLine', line: 4, text: 'no separator' },
+    { code: 'malformedLine', line: 4 },
     { code: 'unknownKey', line: 5, key: 'color' },
-    { code: 'invalidValue', line: 6, key: 'lang', value: 'fr' },
+    { code: 'invalidValue', line: 6, key: 'lang' },
   ]);
 });
 

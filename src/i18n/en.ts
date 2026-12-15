@@ -23,13 +23,13 @@ export const EN: Catalog = {
   configIssue(issue: ConfigIssue): string {
     switch (issue.code) {
       case 'malformedLine': {
-        return `${CONFIG_FILE} line ${issue.line} is not key = value: ${issue.text}`;
+        return `${CONFIG_FILE} line ${issue.line} is not key = value`;
       }
       case 'unknownKey': {
         return `${CONFIG_FILE} line ${issue.line}: unknown key ${issue.key}`;
       }
       case 'invalidValue': {
-        return `${CONFIG_FILE} line ${issue.line}: invalid value for ${issue.key}: ${issue.value}`;
+        return `${CONFIG_FILE} line ${issue.line}: invalid value for ${issue.key}`;
       }
       case 'missingRequired': {
         return `${CONFIG_FILE} is missing required keys: ${issue.keys.join(', ')}`;

@@ -122,3 +122,14 @@ void test('没有 source、source 不是 checkout、source 经链接：notSource
   );
   assert.equal(viaLinkedParent.ok, false);
 });
+
+void test('配置不合格（如写了这一版还不认识的键）：报哪一条，不当成没写 source', async () => {
+  const result = await resolve(
+    { '/src/.git': DIRECTORY },
+    `${BASE}source = /src\nfuture_key = x\n`,
+  );
+  assert.deepEqual(result, {
+    ok: false,
+    issue: { code: 'configInvalid', issues: [{ code: 'unknownKey', line: 5, key: 'future_key' }] },
+  });
+});

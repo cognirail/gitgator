@@ -7,9 +7,9 @@ import type { RefuseReason } from '../domain/routing.ts';
 import { selectCatalog } from './catalog.ts';
 
 const ISSUES: readonly ConfigIssue[] = [
-  { code: 'malformedLine', line: 1, text: 't' },
+  { code: 'malformedLine', line: 1 },
   { code: 'unknownKey', line: 2, key: 'k' },
-  { code: 'invalidValue', line: 3, key: 'lang', value: 'v' },
+  { code: 'invalidValue', line: 3, key: 'lang' },
   { code: 'missingRequired', keys: ['login', 'identity'] },
   { code: 'loginNotOwner', login: 'l' },
   { code: 'passHostMatchesGithub', pattern: '*.com' },

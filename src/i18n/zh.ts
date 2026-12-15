@@ -23,13 +23,13 @@ export const ZH: Catalog = {
   configIssue(issue: ConfigIssue): string {
     switch (issue.code) {
       case 'malformedLine': {
-        return `${CONFIG_FILE} 第 ${issue.line} 行不是 key = value：${issue.text}`;
+        return `${CONFIG_FILE} 第 ${issue.line} 行不是 key = value`;
       }
       case 'unknownKey': {
         return `${CONFIG_FILE} 第 ${issue.line} 行的键 ${issue.key} 不认识`;
       }
       case 'invalidValue': {
-        return `${CONFIG_FILE} 第 ${issue.line} 行 ${issue.key} 的值不合格：${issue.value}`;
+        return `${CONFIG_FILE} 第 ${issue.line} 行 ${issue.key} 的值不合格`;
       }
       case 'missingRequired': {
         return `${CONFIG_FILE} 缺必填键：${issue.keys.join('、')}`;

@@ -64,6 +64,24 @@ void test('未知键、缺键、坏值、没有等号都整份不认', () => {
   });
 });
 
+void test('缺 GitLab 键（旧版写的 conf）整份不认，不补缺省值', () => {
+  const base = formatGatewayConfig(CONFIG);
+  const withoutUpstream = base.replace(/GG_GITLAB_UPSTREAM_BASE=.*\n/, '');
+  const withoutApi = base.replace(/GG_GITLAB_API_BASE=.*(\n|$)/, '');
+  assert.deepEqual(parseGatewayConfig(withoutUpstream), {
+    ok: false,
+    issue: { code: 'missingKey', key: 'GG_GITLAB_UPSTREAM_BASE' },
+  });
+  assert.deepEqual(parseGatewayConfig(withoutApi), {
+    ok: false,
+    issue: { code: 'missingKey', key: 'GG_GITLAB_API_BASE' },
+  });
+  assert.deepEqual(parseGatewayConfig(withoutApi.replace(/GG_GITLAB_UPSTREAM_BASE=.*\n/, '')), {
+    ok: false,
+    issue: { code: 'missingKey', key: 'GG_GITLAB_UPSTREAM_BASE' },
+  });
+});
+
 void test('上游只认 github.com 根或本地 file:// 目录，PATH 每段都要是绝对路径', () => {
   const base = formatGatewayConfig(CONFIG);
   for (const upstream of [
@@ -91,15 +109,4 @@ void test('API 根只认 api.github.com 或本机回环端口', () => {
     const parsed = parseGatewayConfig(swap(base, 'https://api.github.com', api));
     assert.deepEqual(parsed, { ok: false, issue: { code: 'badValue', key: 'GG_API_BASE' } }, api);
   }
-});
-
-void test('旧版 activate 写的 conf 没有 GitLab 两行：取生产值 https://', () => {
-  const old = formatGatewayConfig(CONFIG)
-    .split('\n')
-    .filter((line) => !line.startsWith('GG_GITLAB_'))
-    .join('\n');
-  const parsed = parseGatewayConfig(old);
-  assert.ok(parsed.ok);
-  assert.equal(parsed.config.gitlabUpstreamBase, 'https://');
-  assert.equal(parsed.config.gitlabApiBase, 'https://');
 });

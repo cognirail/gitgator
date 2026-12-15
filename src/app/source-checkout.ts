@@ -2,6 +2,7 @@
 // 所以先看 launcher 所在目录，不是就读你配置里的 source。source 只决定从哪导出，不决定信任：信任仍是 activate 的 rules-only 字节比对与 root 复哈希。
 import path from 'node:path';
 
+import type { ConfigIssue } from '../domain/config.ts';
 import { PACKAGE_JSON_FILE, PACKAGE_NAME, RELEASE_INFO_FILE } from '../domain/release.ts';
 import type { FileSystem } from '../port/file-system.ts';
 import type { PathInspector } from '../port/path-inspector.ts';
@@ -10,7 +11,15 @@ import { loadUserConfig } from './user-config-file.ts';
 
 const GIT_DIRECTORY = '.git';
 
-export interface SourceCheckoutIssue {
+export type SourceCheckoutIssue = NotSourceCheckout | ConfigInvalid;
+
+/** 配置读得到但不合格（如写了已装版本还不认识的键）：直接报哪一条，不当成没写 source */
+interface ConfigInvalid {
+  readonly code: 'configInvalid';
+  readonly issues: readonly ConfigIssue[];
+}
+
+interface NotSourceCheckout {
   readonly code: 'notSourceCheckout';
   /** launcher 所在目录（不是来源目录） */
   readonly launcher: string;
@@ -96,6 +105,9 @@ export async function resolveSourceCheckout(
     };
   }
   const loaded = await loadUserConfig(fileSystem, configFile);
+  if (!loaded.ok && 'issues' in loaded) {
+    return { ok: false, issue: { code: 'configInvalid', issues: loaded.issues } };
+  }
   const source = loaded.ok ? loaded.config.source : undefined;
   if (source === undefined) {
     return { ok: false, issue: { code: 'notSourceCheckout', launcher, config: configFile } };
