@@ -2,6 +2,7 @@
 import path from 'node:path';
 
 import { LANGUAGES, type Language } from '../domain/config.ts';
+import { parseProjectPattern, type GitlabRules, type ProjectPattern } from '../domain/gitlab.ts';
 import type { GatewayNotice } from '../domain/gateway-notice.ts';
 import { parseAllowList, type AllowEntry } from '../domain/scan/allow-list.ts';
 import { toByteText } from '../domain/scan/byte-text.ts';
@@ -12,7 +13,12 @@ import type { FileSystem } from '../port/file-system.ts';
 export const GATEWAY_POLICY_FILES = ['keywords', 'allow', 'identity', 'owners'] as const;
 /** 另两份只给 remote helper 分流用（以你的账号读） */
 export type PolicyFile =
-  (typeof GATEWAY_POLICY_FILES)[number] | 'pass_hosts' | 'refuse_remote_hosts';
+  | (typeof GATEWAY_POLICY_FILES)[number]
+  | 'pass_hosts'
+  | 'refuse_remote_hosts'
+  | 'gitlab_hosts'
+  | 'deny_tags'
+  | 'allow_auto_merge';
 const LANGUAGE_FILE = 'lang';
 
 export type PolicyLoad<T> =
@@ -100,6 +106,36 @@ export class GatewayPolicy {
   /** 可以为空：空 = 不因同仓的其他 remote 拒推 */
   loadRefuseRemoteHosts(): Promise<PolicyLoad<readonly string[]>> {
     return this.readList('refuse_remote_hosts');
+  }
+
+  /** 可以为空：空 = 没有经网关的 GitLab 主机 */
+  loadGitlabHosts(): Promise<PolicyLoad<readonly string[]>> {
+    return this.readList('gitlab_hosts');
+  }
+
+  /** 两份都可以为空；任何一行不是合格的项目通配，按规则不可用拒推 */
+  async loadGitlabRules(): Promise<PolicyLoad<GitlabRules>> {
+    const denyTags = await this.loadProjectPatterns('deny_tags');
+    if (!denyTags.ok) {
+      return denyTags;
+    }
+    const allowAutoMerge = await this.loadProjectPatterns('allow_auto_merge');
+    return allowAutoMerge.ok
+      ? { ok: true, value: { denyTags: denyTags.value, allowAutoMerge: allowAutoMerge.value } }
+      : allowAutoMerge;
+  }
+
+  private async loadProjectPatterns(
+    file: 'deny_tags' | 'allow_auto_merge',
+  ): Promise<PolicyLoad<readonly ProjectPattern[]>> {
+    const items = await this.readList(file);
+    if (!items.ok) {
+      return items;
+    }
+    const patterns = items.value.map((item) => parseProjectPattern(item));
+    return patterns.every((pattern) => pattern !== undefined)
+      ? { ok: true, value: patterns }
+      : { ok: false, notice: { code: 'policyUnreadable', file: this.pathOf(file) } };
   }
 
   async loadKeywordRules(): Promise<PolicyLoad<readonly Rule[]>> {

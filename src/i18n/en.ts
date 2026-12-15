@@ -46,6 +46,9 @@ export const EN: Catalog = {
       case 'duplicateCanaryOwner': {
         return `owner ${issue.owner} has more than one canary`;
       }
+      case 'gitlabHostUnknown': {
+        return `${issue.key} entry ${issue.pattern}: its host is not in gitlab_hosts, so the rule would never apply`;
+      }
     }
   },
 

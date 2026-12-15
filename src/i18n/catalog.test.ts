@@ -15,6 +15,7 @@ const ISSUES: readonly ConfigIssue[] = [
   { code: 'passHostMatchesGithub', pattern: '*.com' },
   { code: 'canaryOwnerNotListed', canary: 'o/c' },
   { code: 'duplicateCanaryOwner', owner: 'o' },
+  { code: 'gitlabHostUnknown', key: 'deny_tags', pattern: 'h/p' },
 ];
 
 const REASONS: readonly RefuseReason[] = [

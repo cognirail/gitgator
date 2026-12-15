@@ -1,0 +1,109 @@
+// GitLab 侧的名字与网关判据：项目路径、按项目的规则通配（<host>/<路径通配>）、tag 与自动合并的拒推判据。各入口共用这一份。
+import { checkHostPattern } from './host-pattern.ts';
+import { globToRegExp } from './scan/allow-list.ts';
+
+/** 每一段：字母数字开头，后面字母数字 . _ -；不允许 . 开头（防 . 与 .. 路径穿越） */
+const SEGMENT = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,254}$/;
+/** GitLab 子组最多 20 层，加项目本身 */
+const MAX_SEGMENTS = 21;
+const GIT_SUFFIX = '.git';
+
+/** <host>/<group>/.../<project>；path 保留原大小写用于显示与转推，slug 是小写形式，缓存路径、规则匹配、allow 都用它 */
+export interface GitlabProject {
+  readonly host: string;
+  readonly path: string;
+  readonly slug: string;
+}
+
+/** host 已小写；path 是主机之后的部分，可带开头或结尾的 / 与 .git 后缀（只剥一次） */
+export function parseGitlabProject(host: string, rawPath: string): GitlabProject | undefined {
+  const trimmed = rawPath.replace(/^\/+/, '').replace(/\/+$/, '');
+  const path = trimmed.endsWith(GIT_SUFFIX) ? trimmed.slice(0, -GIT_SUFFIX.length) : trimmed;
+  const segments = path.split('/');
+  if (
+    !isGitlabHost(host) ||
+    segments.length < 2 ||
+    segments.length > MAX_SEGMENTS ||
+    !segments.every((segment) => SEGMENT.test(segment))
+  ) {
+    return undefined;
+  }
+  return { host, path, slug: path.toLowerCase() };
+}
+
+/** 网关收到的目标写法 <host>/<path> → 项目；host 必须在 gitlab_hosts 里 */
+export function parseGitlabTarget(
+  raw: string,
+  gitlabHosts: readonly string[],
+): GitlabProject | undefined {
+  const slash = raw.indexOf('/');
+  const host = raw.slice(0, Math.max(slash, 0));
+  return gitlabHosts.includes(host) ? parseGitlabProject(host, raw.slice(slash + 1)) : undefined;
+}
+
+/** gitlab_hosts 只收精确主机名（小写），不收通配，不能是 github.com */
+export function isGitlabHost(host: string): boolean {
+  return !host.startsWith('*.') && checkHostPattern(host) === undefined;
+}
+
+/** 规则通配 <host>/<路径通配>：host 精确，路径通配语法同 allow 清单（** 跨目录，* 与 ? 不跨 /），按小写匹配 */
+export interface ProjectPattern {
+  readonly host: string;
+  readonly path: RegExp;
+}
+
+export function parseProjectPattern(text: string): ProjectPattern | undefined {
+  const lowered = text.toLowerCase();
+  const slash = lowered.indexOf('/');
+  const host = lowered.slice(0, Math.max(slash, 0));
+  const glob = lowered.slice(slash + 1);
+  return slash > 0 && isGitlabHost(host) && glob !== '' && !/\s/.test(glob)
+    ? { host, path: globToRegExp(glob) }
+    : undefined;
+}
+
+export function matchesProject(patterns: readonly ProjectPattern[], project: GitlabProject): boolean {
+  return patterns.some((pattern) => pattern.host === project.host && pattern.path.test(project.slug));
+}
+
+const TAG_PREFIX = 'refs/tags/';
+/** 打开「流水线通过后自动合并」的两个 push option：17.11 起 auto_merge 取代 merge_when_pipeline_succeeds，两个都认 */
+const AUTO_MERGE_OPTIONS = ['merge_request.merge_when_pipeline_succeeds', 'merge_request.auto_merge'];
+
+export type GitlabRuleIssue =
+  | { readonly code: 'tagRefused'; readonly project: string; readonly ref: string }
+  | { readonly code: 'autoMergeRefused'; readonly project: string; readonly option: string };
+
+export interface GitlabRules {
+  readonly denyTags: readonly ProjectPattern[];
+  readonly allowAutoMerge: readonly ProjectPattern[];
+}
+
+/** refs：本次推送改动的 ref 名；options：客户端带来的 push options（原样，可能带 =值） */
+export function checkGitlabPush(
+  project: GitlabProject,
+  refs: readonly string[],
+  options: readonly string[],
+  rules: GitlabRules,
+): GitlabRuleIssue | undefined {
+  const display = `${project.host}/${project.path}`;
+  if (matchesProject(rules.denyTags, project)) {
+    const ref = refs.find((name) => name.startsWith(TAG_PREFIX));
+    if (ref !== undefined) {
+      return { code: 'tagRefused', project: display, ref };
+    }
+  }
+  if (!matchesProject(rules.allowAutoMerge, project)) {
+    const option = options.find((text) => AUTO_MERGE_OPTIONS.includes(optionName(text)));
+    if (option !== undefined) {
+      return { code: 'autoMergeRefused', project: display, option };
+    }
+  }
+  return undefined;
+}
+
+/** push option 的名字部分：去掉 =值，去首尾空白，小写（GitLab 按名字认，不分大小写写法也拦） */
+function optionName(text: string): string {
+  const equals = text.indexOf('=');
+  return (equals === -1 ? text : text.slice(0, equals)).trim().toLowerCase();
+}

@@ -46,7 +46,7 @@ const GLOB_TOKENS = { '**': '.*', '*': '[^/]*', '?': '[^/]' } as const satisfies
   string
 >;
 
-function globToRegExp(glob: string): RegExp {
+export function globToRegExp(glob: string): RegExp {
   const source = glob
     .split(/(\*\*|\*|\?)/)
     .map((part) => (isGlobToken(part) ? GLOB_TOKENS[part] : escapeRegExp(part)))

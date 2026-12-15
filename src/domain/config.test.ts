@@ -29,6 +29,9 @@ void test('parseConfig fills defaults when only required keys are present', () =
     refuseRemoteHosts: [],
     passHosts: undefined,
     canaries: [],
+    gitlabHosts: [],
+    denyTags: [],
+    allowAutoMerge: [],
   });
 });
 
@@ -89,4 +92,32 @@ void test('withSourceLine：没有就补在末尾，不同就替换那一行，�
     'source = /src/g\nlogin = a\n',
   );
   assert.equal(withSourceLine('login = a\nsource = /src/g\n', '/src/g'), undefined);
+});
+
+void test('parseConfig reads the GitLab keys in lowercase', () => {
+  const result = parseLines(
+    'gitlab_hosts = Code.Example.com',
+    'deny_tags = code.example.com/Ops/*',
+    'allow_auto_merge = code.example.com/team/**',
+  );
+  assert.ok(result.ok);
+  assert.deepEqual(result.config.gitlabHosts, ['code.example.com']);
+  assert.deepEqual(result.config.denyTags, ['code.example.com/ops/*']);
+  assert.deepEqual(result.config.allowAutoMerge, ['code.example.com/team/**']);
+});
+
+void test('parseConfig refuses GitLab rules whose host is not in gitlab_hosts', () => {
+  assert.deepEqual(issuesOf(parseLines('deny_tags = code.example.com/ops/*')), [
+    { code: 'gitlabHostUnknown', key: 'deny_tags', pattern: 'code.example.com/ops/*' },
+  ]);
+});
+
+void test('parseConfig refuses wildcard or GitHub gitlab_hosts and malformed project patterns', () => {
+  for (const line of [
+    'gitlab_hosts = *.example.com',
+    'gitlab_hosts = github.com',
+    'deny_tags = code.example.com',
+  ]) {
+    assert.equal(issuesOf(parseLines(line))[0]?.code, 'invalidValue', line);
+  }
 });

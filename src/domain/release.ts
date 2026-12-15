@@ -126,5 +126,8 @@ export function renderPolicyFiles(config: UserConfig): ReadonlyMap<string, strin
     ['lang', `${config.language}\n`],
     ['pass_hosts', lines(config.passHosts ?? [])],
     ['refuse_remote_hosts', lines(config.refuseRemoteHosts)],
+    ['gitlab_hosts', lines(config.gitlabHosts)],
+    ['deny_tags', lines(config.denyTags)],
+    ['allow_auto_merge', lines(config.allowAutoMerge)],
   ]);
 }

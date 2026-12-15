@@ -46,6 +46,9 @@ export const ZH: Catalog = {
       case 'duplicateCanaryOwner': {
         return `owner ${issue.owner} 配了不止一个 canary`;
       }
+      case 'gitlabHostUnknown': {
+        return `${issue.key} 里的 ${issue.pattern}：主机不在 gitlab_hosts 里，这条规则永远不会生效`;
+      }
     }
   },
 

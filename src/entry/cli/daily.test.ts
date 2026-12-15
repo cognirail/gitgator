@@ -55,6 +55,9 @@ const CONFIG: UserConfig = {
   refuseRemoteHosts: [],
   passHosts: ['a.example'],
   canaries: [],
+  gitlabHosts: [],
+  denyTags: [],
+  allowAutoMerge: [],
 };
 const ACTIVATED: RootReply = () => ({
   exitCode: 0,

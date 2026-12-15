@@ -5,6 +5,7 @@ import {
   parseGithubRepository,
   type GithubRepository,
 } from './github.ts';
+import { isGitlabHost, parseProjectPattern } from './gitlab.ts';
 import { checkHostPattern } from './host-pattern.ts';
 import { parseIdentity, type Identity } from './identity.ts';
 
@@ -23,6 +24,12 @@ export interface UserConfig {
   readonly passHosts: readonly string[] | undefined;
   /** 每个 owner 至多一个私有 canary 仓 */
   readonly canaries: readonly GithubRepository[];
+  /** 经网关写的 GitLab 主机（精确主机名，小写） */
+  readonly gitlabHosts: readonly string[];
+  /** 拒推 tag 的 GitLab 项目通配（<host>/<路径通配>，小写） */
+  readonly denyTags: readonly string[];
+  /** 放行「自动合并」push option 的 GitLab 项目通配；不在里面的一律拒 */
+  readonly allowAutoMerge: readonly string[];
   /** 源码 checkout 的真实绝对路径（install 在源码里跑时写下）；PATH 上的已装版本靠它找 examples 与导出源 */
   readonly source?: string;
 }
@@ -38,6 +45,9 @@ interface ConfigValues {
   readonly pass_hosts: readonly string[];
   readonly canary: readonly GithubRepository[];
   readonly source: string;
+  readonly gitlab_hosts: readonly string[];
+  readonly deny_tags: readonly string[];
+  readonly allow_auto_merge: readonly string[];
 }
 export type ConfigKey = keyof ConfigValues;
 
@@ -54,7 +64,8 @@ export type ConfigIssue =
   | { readonly code: 'loginNotOwner'; readonly login: string }
   | { readonly code: 'passHostMatchesGithub'; readonly pattern: string }
   | { readonly code: 'canaryOwnerNotListed'; readonly canary: string }
-  | { readonly code: 'duplicateCanaryOwner'; readonly owner: string };
+  | { readonly code: 'duplicateCanaryOwner'; readonly owner: string }
+  | { readonly code: 'gitlabHostUnknown'; readonly key: ConfigKey; readonly pattern: string };
 
 export type ConfigParseResult =
   | { readonly ok: true; readonly config: UserConfig }
@@ -77,6 +88,9 @@ const PARSERS: { readonly [K in ConfigKey]: (raw: string) => ConfigValues[K] | u
   pass_hosts: parsePassHosts,
   canary: parseCanaries,
   source: (raw) => (SOURCE.test(raw) ? raw : undefined),
+  gitlab_hosts: (raw) => parseWordList(raw.toLowerCase(), isGitlabHost),
+  deny_tags: parseProjectPatterns,
+  allow_auto_merge: parseProjectPatterns,
 };
 
 const REQUIRED_KEYS = ['owners', 'login', 'identity'] as const satisfies readonly ConfigKey[];
@@ -151,6 +165,7 @@ function buildConfig(draft: Draft): ConfigParseResult {
     ...checkLoginIsOwner(login, owners),
     ...checkPassHosts(passHosts ?? []),
     ...checkCanaries(canaries, owners),
+    ...checkProjectHosts(draft),
   ];
   if (issues.length > 0) {
     return { ok: false, issues };
@@ -166,6 +181,9 @@ function buildConfig(draft: Draft): ConfigParseResult {
       refuseRemoteHosts: draft.refuse_remote_hosts ?? [],
       passHosts,
       canaries,
+      gitlabHosts: draft.gitlab_hosts ?? [],
+      denyTags: draft.deny_tags ?? [],
+      allowAutoMerge: draft.allow_auto_merge ?? [],
       ...(draft.source === undefined ? {} : { source: draft.source }),
     },
   };
@@ -177,6 +195,30 @@ function parsePassHosts(raw: string): readonly string[] | undefined {
   return patterns.every((pattern) => checkHostPattern(pattern) !== 'malformed')
     ? patterns
     : undefined;
+}
+
+/** 空值合法；每一项都要过 isValid */
+function parseWordList(
+  raw: string,
+  isValid: (word: string) => boolean,
+): readonly string[] | undefined {
+  const words = splitWords(raw);
+  return words.every((word) => isValid(word)) ? words : undefined;
+}
+
+function parseProjectPatterns(raw: string): readonly string[] | undefined {
+  return parseWordList(raw.toLowerCase(), (word) => parseProjectPattern(word) !== undefined);
+}
+
+/** deny_tags、allow_auto_merge 的主机必须在 gitlab_hosts 里：写错主机会让规则悄悄不生效 */
+function checkProjectHosts(draft: Draft): ConfigIssue[] {
+  const hosts = draft.gitlab_hosts ?? [];
+  const keys = ['deny_tags', 'allow_auto_merge'] as const;
+  return keys.flatMap((key) =>
+    (draft[key] ?? [])
+      .filter((pattern) => !hosts.includes(pattern.slice(0, pattern.indexOf('/'))))
+      .map((pattern) => ({ code: 'gitlabHostUnknown' as const, key, pattern })),
+  );
 }
 
 function parseCanaries(raw: string): readonly GithubRepository[] | undefined {
