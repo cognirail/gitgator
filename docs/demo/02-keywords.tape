@@ -3,6 +3,9 @@ Source docs/demo/setup.tape
 Type "# Your keyword list: blocked on public repos"
 Enter
 Sleep 2500ms
+Type "cat ~/.config/gitgator/keywords"
+Enter
+Sleep 2500ms
 Type "echo 'Notes from the acme-corp call' > notes.md && git add notes.md && git commit -qm notes"
 Enter
 Sleep 2500ms

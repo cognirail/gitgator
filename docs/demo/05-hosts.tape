@@ -3,6 +3,9 @@ Source docs/demo/setup.tape
 Type "# Other hosts in pass_hosts are pushed as-is, with your own credentials"
 Enter
 Sleep 2500ms
+Type "grep hosts ~/.config/gitgator/config"
+Enter
+Sleep 2500ms
 Type "git remote add gitlab http://gitlab.localhost:8929/team/app.git"
 Enter
 Sleep 2500ms

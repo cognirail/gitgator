@@ -46,77 +46,91 @@ Not a fit if you need team-wide central policy (use GitHub Secret Protection), w
 
 ## See it in action
 
-Recorded with the real helper, gateway and scanner against a local stand-in for GitHub (`docs/demo/record.sh` re-records them).
+Recorded with the real helper, gateway and scanner against a local stand-in for GitHub (`docs/demo/record.sh` re-records them). Each scene says where its setting lives; `gitgator install` asks for all of them once.
 
 ### `--no-verify` doesn't get around it
 
-![git push --no-verify is still refused by the gateway](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/01-no-bypass.gif)
+Nothing to configure: your account holds no GitHub write token, so every push to GitHub goes through the gateway.
 
-<details><summary>Full output as one still image</summary>
-
-![full output](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/01-no-bypass.png)
-
-</details>
+<table>
+<tr><th>Animated</th><th>Full output</th></tr>
+<tr>
+<td width="50%"><img src="https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/01-no-bypass.gif" alt="git push --no-verify is still refused by the gateway" width="100%"></td>
+<td width="50%"><img src="https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/01-no-bypass.png" alt="git push --no-verify is still refused by the gateway (full output)" width="100%"></td>
+</tr>
+</table>
 
 ### Your keywords: blocked on public repos, allowed on private ones
 
-![a keyword push is refused on a public repo and goes through on a private one](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/02-keywords.gif)
+Set in `~/.config/gitgator/keywords`, one word per line (`word:<word>` matches whole words only). Add one with `gitgator keywords add <word>`.
 
-<details><summary>Full output as one still image</summary>
-
-![full output](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/02-keywords.png)
-
-</details>
+<table>
+<tr><th>Animated</th><th>Full output</th></tr>
+<tr>
+<td width="50%"><img src="https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/02-keywords.gif" alt="a keyword push is refused on a public repo and goes through on a private one" width="100%"></td>
+<td width="50%"><img src="https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/02-keywords.png" alt="a keyword push is refused on a public repo and goes through on a private one (full output)" width="100%"></td>
+</tr>
+</table>
 
 ### Only your commit identity
 
-![a commit authored with a work email is refused](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/03-identity.gif)
+Set by `identity` in `~/.config/gitgator/config`. After editing it, run `gitgator update`.
 
-<details><summary>Full output as one still image</summary>
-
-![full output](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/03-identity.png)
-
-</details>
+<table>
+<tr><th>Animated</th><th>Full output</th></tr>
+<tr>
+<td width="50%"><img src="https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/03-identity.gif" alt="a commit authored with a work email is refused" width="100%"></td>
+<td width="50%"><img src="https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/03-identity.png" alt="a commit authored with a work email is refused (full output)" width="100%"></td>
+</tr>
+</table>
 
 ### Only the owners you list
 
-![a push to a repo outside owners is refused](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/04-owners.gif)
+Set by `owners` in `~/.config/gitgator/config`, space-separated. After editing it, run `gitgator update`.
 
-<details><summary>Full output as one still image</summary>
-
-![full output](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/04-owners.png)
-
-</details>
+<table>
+<tr><th>Animated</th><th>Full output</th></tr>
+<tr>
+<td width="50%"><img src="https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/04-owners.gif" alt="a push to a repo outside owners is refused" width="100%"></td>
+<td width="50%"><img src="https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/04-owners.png" alt="a push to a repo outside owners is refused (full output)" width="100%"></td>
+</tr>
+</table>
 
 ### Other hosts pass through; a repo with a work remote never reaches GitHub
 
-![a push to a pass host goes straight through; the same repo is refused on GitHub](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/05-hosts.gif)
+Set by `pass_hosts` and `refuse_remote_hosts` in `~/.config/gitgator/config`. Add a pass host with `gitgator pass add <host>`; after other edits, run `gitgator update`.
 
-<details><summary>Full output as one still image</summary>
-
-![full output](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/05-hosts.png)
-
-</details>
+<table>
+<tr><th>Animated</th><th>Full output</th></tr>
+<tr>
+<td width="50%"><img src="https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/05-hosts.gif" alt="a push to a pass host goes straight through; the same repo is refused on GitHub" width="100%"></td>
+<td width="50%"><img src="https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/05-hosts.png" alt="a push to a pass host goes straight through; the same repo is refused on GitHub (full output)" width="100%"></td>
+</tr>
+</table>
 
 ### A false positive is one command
 
-![the rejection prints gitgator allow add; after it, the same push goes through](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/06-false-positive.gif)
+Nothing to set up front: `gitgator allow add` writes the exception to `~/.config/gitgator/allow`, for that one repo and path only.
 
-<details><summary>Full output as one still image</summary>
-
-![full output](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/06-false-positive.png)
-
-</details>
+<table>
+<tr><th>Animated</th><th>Full output</th></tr>
+<tr>
+<td width="50%"><img src="https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/06-false-positive.gif" alt="the rejection prints gitgator allow add; after it, the same push goes through" width="100%"></td>
+<td width="50%"><img src="https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/06-false-positive.png" alt="the rejection prints gitgator allow add; after it, the same push goes through (full output)" width="100%"></td>
+</tr>
+</table>
 
 ### Secrets are refused on any repo, private ones included
 
-![a push carrying an AWS key to a private repo is refused](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/07-secrets.gif)
+Built in: private keys, AWS keys, and GitHub / OpenAI / Anthropic / Slack / Google tokens. Nothing to configure.
 
-<details><summary>Full output as one still image</summary>
-
-![full output](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/07-secrets.png)
-
-</details>
+<table>
+<tr><th>Animated</th><th>Full output</th></tr>
+<tr>
+<td width="50%"><img src="https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/07-secrets.gif" alt="a push carrying an AWS key to a private repo is refused" width="100%"></td>
+<td width="50%"><img src="https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/07-secrets.png" alt="a push carrying an AWS key to a private repo is refused (full output)" width="100%"></td>
+</tr>
+</table>
 
 ## How it works
 

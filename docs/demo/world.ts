@@ -21,6 +21,7 @@ const EMAIL = 'halo@users.noreply.github.com';
 const PASS_HOST = 'gitlab.localhost';
 /** 固定端口：tape 里要逐字敲出放行 host 的地址 */
 const PASS_PORT = 8929;
+const KEYWORD = 'acme-corp';
 
 /** 放行 host 的替身：把请求交给 git http-backend（CGI），仓根下的仓都可推 */
 function startPassHost(projectRoot: string): Promise<void> {
@@ -78,7 +79,7 @@ const gateway = installGateway(fixture, {
 const policy = path.join(gateway.library, 'policy');
 writeFileSync(path.join(policy, 'lang'), 'en\n');
 writeFileSync(path.join(policy, 'identity'), `${NAME} <${EMAIL}>\n`);
-writeFileSync(path.join(policy, 'keywords'), 'acme-corp\n');
+writeFileSync(path.join(policy, 'keywords'), `${KEYWORD}\n`);
 
 // 私有仓 halo/notes 与放行 host 上的 team/app 各给一个裸上游
 const upstreamRoot = path.dirname(path.dirname(gateway.upstream));
@@ -110,6 +111,23 @@ writeFileSync(
   ].join('\n'),
 );
 fixture.git('remote', 'add', 'origin', `https://github.com/${OWNER}/demo.git`);
+
+// 用户这一侧的配置文件，tape 里 cat / grep 给人看规则写在哪；取值与上面写进网关 policy 的同源
+const userConfig = path.join(home, '.config', 'gitgator');
+mkdirSync(userConfig, { recursive: true });
+writeFileSync(
+  path.join(userConfig, 'config'),
+  [
+    `login = ${OWNER}`,
+    `owners = ${OWNER}`,
+    `identity = ${NAME} <${EMAIL}>`,
+    'lang = en',
+    `pass_hosts = ${PASS_HOST}`,
+    `refuse_remote_hosts = ${PASS_HOST}`,
+    '',
+  ].join('\n'),
+);
+writeFileSync(path.join(userConfig, 'keywords'), `${KEYWORD}\n`);
 
 const environment = {
   HOME: home,
