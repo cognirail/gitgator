@@ -1,4 +1,5 @@
 # 发布到 npm：只有 package.json 的 version 变了（registry 上还没有这一版）才发。
+# 只改文档的合入不触发（paths）；改了 package.json 但版本没变，只跑 ubuntu 上的 decide，不起 macOS、不装依赖。
 # 走 npm trusted publishing（OIDC，无长期令牌；公开仓自动带 provenance）。npmjs.com 上登记的 workflow 文件名必须是 release.yml。
 # package.json 还是 private 或没写 version 时整条跳过：首发前 push 不会误发。
 # npm 上每个版本在 GitHub 上都有一个 vX.Y.Z release，指向该版本发布时的提交（npm 元数据的 gitHead）；缺的就补。
@@ -18,23 +19,16 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  publish:
-    # 网关只支持 macOS，测试也在 macOS 上跑
-    runs-on: macos-latest
+  decide:
+    runs-on: ubuntu-latest
     permissions:
       contents: read
-      id-token: write
     outputs:
+      publish: ${{ steps.decide.outputs.publish }}
       listed: ${{ steps.decide.outputs.listed }}
       version: ${{ steps.decide.outputs.version }}
     steps:
       - uses: actions/checkout@v6
-
-      - uses: actions/setup-node@v6
-        with:
-          node-version: '24.22.2'
-          registry-url: 'https://registry.npmjs.org'
-          package-manager-cache: false
 
       - name: Decide
         id: decide
@@ -62,15 +56,30 @@ jobs:
           echo "publish=true" >> "$GITHUB_OUTPUT"
           echo "listed=true" >> "$GITHUB_OUTPUT"
 
+  publish:
+    needs: decide
+    if: needs.decide.outputs.publish == 'true'
+    # 网关只支持 macOS，测试也在 macOS 上跑
+    runs-on: macos-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24.22.2'
+          registry-url: 'https://registry.npmjs.org'
+          package-manager-cache: false
+
       - name: Check
-        if: steps.decide.outputs.publish == 'true'
         run: |
           npm install -g pnpm@11.21.0
           pnpm install --frozen-lockfile
           pnpm check
 
       - name: Publish
-        if: steps.decide.outputs.publish == 'true'
         run: |
           npm --version
           git diff --exit-code
@@ -88,8 +97,9 @@ jobs:
 
   github-release:
     # 只拿写 release 的权限，不装依赖、不跑项目代码
-    needs: publish
-    if: needs.publish.outputs.listed == 'true'
+    needs: [decide, publish]
+    # publish 没跑（版本已发过）也要补缺的 release；publish 失败或取消则不建
+    if: ${{ !cancelled() && needs.decide.outputs.listed == 'true' && (needs.publish.result == 'success' || needs.publish.result == 'skipped') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -100,7 +110,7 @@ jobs:
       # 刚发的版本要过一会儿才出现在 npm 的版本列表里；不等的话下一步看不到它，不建 release 也不报错
       - name: Wait for npm to list this version
         env:
-          VERSION: ${{ needs.publish.outputs.version }}
+          VERSION: ${{ needs.decide.outputs.version }}
         run: |
           for _ in $(seq 1 40); do
             if npm view gitgator versions --json | jq -e --arg v "$VERSION" '[.] | flatten | index($v)' > /dev/null; then
