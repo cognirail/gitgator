@@ -52,99 +52,61 @@ gitGator 把检查挪到你够不着的地方：**你的账号里根本没有 Gi
 
 无需配置：你的账号里没有 GitHub 写令牌，推 GitHub 只能经过网关。
 
-<table>
-<tr><th>动图</th><th>完整输出</th></tr>
-<tr>
-<td width="50%"><img src="https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/01-no-bypass.gif" alt="git push --no-verify 照样被网关拒绝" width="100%"></td>
-<td width="50%"><img src="https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/01-no-bypass.png" alt="git push --no-verify 照样被网关拒绝 (full output)" width="100%"></td>
-</tr>
-</table>
+![git push --no-verify 照样被网关拒绝](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/01-no-bypass.gif)
+
+![git push --no-verify 照样被网关拒绝（完整输出）](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/01-no-bypass.png)
 
 ### 你的关键字：公开仓拦，私有仓放行
 
 配置在 `~/.config/gitgator/keywords`，一行一个词（`word:<词>` 只按整词命中）。加一个词：`gitgator keywords add <词>`。
 
-<table>
-<tr><th>动图</th><th>完整输出</th></tr>
-<tr>
-<td width="50%"><img src="https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/02-keywords.gif" alt="含关键字的推送在公开仓被拒，在私有仓通过" width="100%"></td>
-<td width="50%"><img src="https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/02-keywords.png" alt="含关键字的推送在公开仓被拒，在私有仓通过 (full output)" width="100%"></td>
-</tr>
-</table>
+![含关键字的推送在公开仓被拒，在私有仓通过](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/02-keywords.gif)
+
+![含关键字的推送在公开仓被拒，在私有仓通过（完整输出）](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/02-keywords.png)
 
 ### 只认你的提交身份
 
 配置在 `~/.config/gitgator/config` 的 `identity`，改完跑 `gitgator update`。
 
-<table>
-<tr><th>动图</th><th>完整输出</th></tr>
-<tr>
-<td width="50%"><img src="https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/03-identity.gif" alt="用公司邮箱提交的推送被拒" width="100%"></td>
-<td width="50%"><img src="https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/03-identity.png" alt="用公司邮箱提交的推送被拒 (full output)" width="100%"></td>
-</tr>
-</table>
+![用公司邮箱提交的推送被拒](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/03-identity.gif)
+
+![用公司邮箱提交的推送被拒（完整输出）](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/03-identity.png)
 
 ### 只推你列出的 owner
 
 配置在 `~/.config/gitgator/config` 的 `owners`，空格分隔，改完跑 `gitgator update`。
 
-<table>
-<tr><th>动图</th><th>完整输出</th></tr>
-<tr>
-<td width="50%"><img src="https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/04-owners.gif" alt="推往 owners 之外的仓被拒" width="100%"></td>
-<td width="50%"><img src="https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/04-owners.png" alt="推往 owners 之外的仓被拒 (full output)" width="100%"></td>
-</tr>
-</table>
+![推往 owners 之外的仓被拒](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/04-owners.gif)
+
+![推往 owners 之外的仓被拒（完整输出）](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/04-owners.png)
 
 ### 其他 host 原样放行；挂着公司 remote 的仓推不上 GitHub
 
 配置在 `~/.config/gitgator/config` 的 `pass_hosts` 与 `refuse_remote_hosts`。加放行 host：`gitgator pass add <host>`；改其他项后跑 `gitgator update`。
 
-<table>
-<tr><th>动图</th><th>完整输出</th></tr>
-<tr>
-<td width="50%"><img src="https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/05-hosts.gif" alt="推放行 host 直接通过；同一个仓推 GitHub 被拒" width="100%"></td>
-<td width="50%"><img src="https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/05-hosts.png" alt="推放行 host 直接通过；同一个仓推 GitHub 被拒 (full output)" width="100%"></td>
-</tr>
-</table>
+![推放行 host 直接通过；同一个仓推 GitHub 被拒](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/05-hosts.gif)
+
+![推放行 host 直接通过；同一个仓推 GitHub 被拒（完整输出）](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/05-hosts.png)
 
 ### 误报一条命令解决
 
 无需预先配置：`gitgator allow add` 把例外写进 `~/.config/gitgator/allow`，只对这个仓的这个路径生效。
 
-<table>
-<tr><th>动图</th><th>完整输出</th></tr>
-<tr>
-<td width="50%"><img src="https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/06-false-positive.gif" alt="拒绝信息给出 gitgator allow add；执行后同一次推送通过" width="100%"></td>
-<td width="50%"><img src="https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/06-false-positive.png" alt="拒绝信息给出 gitgator allow add；执行后同一次推送通过 (full output)" width="100%"></td>
-</tr>
-</table>
+![拒绝信息给出 gitgator allow add；执行后同一次推送通过](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/06-false-positive.gif)
+
+![拒绝信息给出 gitgator allow add；执行后同一次推送通过（完整输出）](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/06-false-positive.png)
 
 ### 密钥：私有仓也拦
 
 内置规则：私钥、AWS 密钥，以及 GitHub / OpenAI / Anthropic / Slack / Google 令牌，无需配置。
 
-<table>
-<tr><th>动图</th><th>完整输出</th></tr>
-<tr>
-<td width="50%"><img src="https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/07-secrets.gif" alt="带 AWS 密钥推往私有仓被拒" width="100%"></td>
-<td width="50%"><img src="https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/07-secrets.png" alt="带 AWS 密钥推往私有仓被拒 (full output)" width="100%"></td>
-</tr>
-</table>
+![带 AWS 密钥推往私有仓被拒](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/07-secrets.gif)
+
+![带 AWS 密钥推往私有仓被拒（完整输出）](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/07-secrets.png)
 
 ## 怎么工作
 
-```
-git push（任意 host）
-  → 全局 url.gitgator::<前缀>.pushInsteadOf（前缀 git@ http:// https:// ssh://）；你的 remote 不变
-  → git-remote-gitgator 按 host 分流：
-     github.com      → sudo -n -u gitgator <入口>/gitgator-serve receive github.com/<owner>/<repo>
-                       owner 在 owners 里？→ 提交身份 → 内容扫描（密钥格式；公开仓再查你的关键字）
-                       全过 → git push --atomic 到 GitHub；任一不过整次失败
-     pass_hosts      → 原样放行，用你原有的凭据
-     其他 host        → 拒绝，提示加进 pass_hosts
-git fetch / pull / clone → 经 HTTPS 直连 GitHub，用 Keychain 里按 owner 存的只读令牌
-```
+![一次 git push 经过 gitGator 的时序：按 host 分流，网关依次查 owners、提交身份、内容，全过才转推 GitHub](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/how-it-works.zh-CN.png)
 
 - 写令牌只在 `/Users/gitgator`，你的账号读不到。
 - 网关代码与规则在 root 所有的版本目录里，经固定入口 `/usr/local/libexec/gitgator` 访问。每次改动都由你导出、展示提交与说明首行，`sudo -k` 激活时 root 重算出同一个清单哈希才生效。

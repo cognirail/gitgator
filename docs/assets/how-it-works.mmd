@@ -1,0 +1,29 @@
+%% README「How it works」的时序图源；改完重新生成 PNG：
+%% PUPPETEER_SKIP_DOWNLOAD=1 PUPPETEER_EXECUTABLE_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" npx -y @mermaid-js/mermaid-cli -i docs/assets/how-it-works.mmd -o docs/assets/how-it-works.png -b white -s 2
+sequenceDiagram
+  autonumber
+  participant You as git push<br/>(you, a script or an agent)
+  participant Helper as git-remote-gitgator<br/>(your account)
+  participant Gateway as gateway<br/>(macOS user gitgator)
+  participant GitHub
+  participant Pass as pass host
+
+  You->>Helper: push (global pushInsteadOf, your remotes unchanged)
+  alt github.com
+    Helper->>Helper: another remote in refuse_remote_hosts? refuse
+    Helper->>Gateway: sudo -n -u gitgator gitgator-serve receive
+    Gateway->>Gateway: owner in owners? commit identity matches?
+    Gateway->>GitHub: repo visibility (asked on every push)
+    Gateway->>Gateway: scan new content: secret formats, plus your keywords if public
+    alt all checks pass
+      Gateway->>GitHub: git push --atomic with the write token
+      GitHub-->>You: pushed
+    else any check fails
+      Gateway-->>You: refused, with the reason and the fix
+    end
+  else host in pass_hosts
+    Helper->>Pass: pushed as-is with your own credentials
+  else any other host
+    Helper-->>You: refused, add it to pass_hosts
+  end
+  Note over You,GitHub: git fetch / pull / clone go straight to GitHub with a read-only token from your Keychain

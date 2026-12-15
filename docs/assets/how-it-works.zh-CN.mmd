@@ -1,0 +1,29 @@
+%% README.zh-CN「怎么工作」的时序图源；改完重新生成 PNG：
+%% PUPPETEER_SKIP_DOWNLOAD=1 PUPPETEER_EXECUTABLE_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" npx -y @mermaid-js/mermaid-cli -i docs/assets/how-it-works.zh-CN.mmd -o docs/assets/how-it-works.zh-CN.png -b white -s 2
+sequenceDiagram
+  autonumber
+  participant You as git push<br/>（你、脚本或 agent）
+  participant Helper as git-remote-gitgator<br/>（你的账号）
+  participant Gateway as 网关<br/>（macOS 用户 gitgator）
+  participant GitHub
+  participant Pass as 放行 host
+
+  You->>Helper: 推送（全局 pushInsteadOf，你的 remote 不变）
+  alt github.com
+    Helper->>Helper: 另有 remote 在 refuse_remote_hosts？拒绝
+    Helper->>Gateway: sudo -n -u gitgator gitgator-serve receive
+    Gateway->>Gateway: owner 在 owners 里？提交身份一致？
+    Gateway->>GitHub: 查仓的可见性（每次推送都问）
+    Gateway->>Gateway: 扫新增内容：密钥格式；公开仓再查你的关键字
+    alt 全部通过
+      Gateway->>GitHub: 用写令牌 git push --atomic
+      GitHub-->>You: 推送成功
+    else 任一项不过
+      Gateway-->>You: 拒绝，给出原因和修法
+    end
+  else host 在 pass_hosts 里
+    Helper->>Pass: 原样推送，用你原有的凭据
+  else 其他 host
+    Helper-->>You: 拒绝，提示加进 pass_hosts
+  end
+  Note over You,GitHub: git fetch / pull / clone 直连 GitHub，用 Keychain 里的只读令牌

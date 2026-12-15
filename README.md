@@ -52,99 +52,61 @@ Recorded with the real helper, gateway and scanner against a local stand-in for 
 
 Nothing to configure: your account holds no GitHub write token, so every push to GitHub goes through the gateway.
 
-<table>
-<tr><th>Animated</th><th>Full output</th></tr>
-<tr>
-<td width="50%"><img src="https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/01-no-bypass.gif" alt="git push --no-verify is still refused by the gateway" width="100%"></td>
-<td width="50%"><img src="https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/01-no-bypass.png" alt="git push --no-verify is still refused by the gateway (full output)" width="100%"></td>
-</tr>
-</table>
+![git push --no-verify is still refused by the gateway](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/01-no-bypass.gif)
+
+![git push --no-verify is still refused by the gateway (full output)](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/01-no-bypass.png)
 
 ### Your keywords: blocked on public repos, allowed on private ones
 
 Set in `~/.config/gitgator/keywords`, one word per line (`word:<word>` matches whole words only). Add one with `gitgator keywords add <word>`.
 
-<table>
-<tr><th>Animated</th><th>Full output</th></tr>
-<tr>
-<td width="50%"><img src="https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/02-keywords.gif" alt="a keyword push is refused on a public repo and goes through on a private one" width="100%"></td>
-<td width="50%"><img src="https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/02-keywords.png" alt="a keyword push is refused on a public repo and goes through on a private one (full output)" width="100%"></td>
-</tr>
-</table>
+![a keyword push is refused on a public repo and goes through on a private one](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/02-keywords.gif)
+
+![a keyword push is refused on a public repo and goes through on a private one (full output)](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/02-keywords.png)
 
 ### Only your commit identity
 
 Set by `identity` in `~/.config/gitgator/config`. After editing it, run `gitgator update`.
 
-<table>
-<tr><th>Animated</th><th>Full output</th></tr>
-<tr>
-<td width="50%"><img src="https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/03-identity.gif" alt="a commit authored with a work email is refused" width="100%"></td>
-<td width="50%"><img src="https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/03-identity.png" alt="a commit authored with a work email is refused (full output)" width="100%"></td>
-</tr>
-</table>
+![a commit authored with a work email is refused](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/03-identity.gif)
+
+![a commit authored with a work email is refused (full output)](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/03-identity.png)
 
 ### Only the owners you list
 
 Set by `owners` in `~/.config/gitgator/config`, space-separated. After editing it, run `gitgator update`.
 
-<table>
-<tr><th>Animated</th><th>Full output</th></tr>
-<tr>
-<td width="50%"><img src="https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/04-owners.gif" alt="a push to a repo outside owners is refused" width="100%"></td>
-<td width="50%"><img src="https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/04-owners.png" alt="a push to a repo outside owners is refused (full output)" width="100%"></td>
-</tr>
-</table>
+![a push to a repo outside owners is refused](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/04-owners.gif)
+
+![a push to a repo outside owners is refused (full output)](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/04-owners.png)
 
 ### Other hosts pass through; a repo with a work remote never reaches GitHub
 
 Set by `pass_hosts` and `refuse_remote_hosts` in `~/.config/gitgator/config`. Add a pass host with `gitgator pass add <host>`; after other edits, run `gitgator update`.
 
-<table>
-<tr><th>Animated</th><th>Full output</th></tr>
-<tr>
-<td width="50%"><img src="https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/05-hosts.gif" alt="a push to a pass host goes straight through; the same repo is refused on GitHub" width="100%"></td>
-<td width="50%"><img src="https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/05-hosts.png" alt="a push to a pass host goes straight through; the same repo is refused on GitHub (full output)" width="100%"></td>
-</tr>
-</table>
+![a push to a pass host goes straight through; the same repo is refused on GitHub](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/05-hosts.gif)
+
+![a push to a pass host goes straight through; the same repo is refused on GitHub (full output)](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/05-hosts.png)
 
 ### A false positive is one command
 
 Nothing to set up front: `gitgator allow add` writes the exception to `~/.config/gitgator/allow`, for that one repo and path only.
 
-<table>
-<tr><th>Animated</th><th>Full output</th></tr>
-<tr>
-<td width="50%"><img src="https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/06-false-positive.gif" alt="the rejection prints gitgator allow add; after it, the same push goes through" width="100%"></td>
-<td width="50%"><img src="https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/06-false-positive.png" alt="the rejection prints gitgator allow add; after it, the same push goes through (full output)" width="100%"></td>
-</tr>
-</table>
+![the rejection prints gitgator allow add; after it, the same push goes through](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/06-false-positive.gif)
+
+![the rejection prints gitgator allow add; after it, the same push goes through (full output)](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/06-false-positive.png)
 
 ### Secrets are refused on any repo, private ones included
 
 Built in: private keys, AWS keys, and GitHub / OpenAI / Anthropic / Slack / Google tokens. Nothing to configure.
 
-<table>
-<tr><th>Animated</th><th>Full output</th></tr>
-<tr>
-<td width="50%"><img src="https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/07-secrets.gif" alt="a push carrying an AWS key to a private repo is refused" width="100%"></td>
-<td width="50%"><img src="https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/07-secrets.png" alt="a push carrying an AWS key to a private repo is refused (full output)" width="100%"></td>
-</tr>
-</table>
+![a push carrying an AWS key to a private repo is refused](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/07-secrets.gif)
+
+![a push carrying an AWS key to a private repo is refused (full output)](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/07-secrets.png)
 
 ## How it works
 
-```
-git push (any host)
-  → global url.gitgator::<prefix>.pushInsteadOf (prefixes git@ http:// https:// ssh://); your remotes stay unchanged
-  → git-remote-gitgator routes by host:
-     github.com      → sudo -n -u gitgator <entry>/gitgator-serve receive github.com/<owner>/<repo>
-                       owner in owners? → identity → content scan (secret formats; your keywords on public repos)
-                       all pass → git push --atomic to GitHub; otherwise the whole push fails
-     pass_hosts      → passed through untouched, with your own credentials
-     any other host  → refused, with a hint to add it to pass_hosts
-git fetch / pull / clone → straight to GitHub over HTTPS with a per-owner read-only token from your Keychain
-```
+![sequence of a git push through gitGator: routing by host, then owners, identity and content checks on the gateway before it forwards to GitHub](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/how-it-works.png)
 
 - The write token lives only in `/Users/gitgator`; your account can't read it.
 - Gateway code and rules live in a root-owned release directory behind the fixed entry `/usr/local/libexec/gitgator`. Every change is exported by you, shown as the commit and its subject line, and activated with `sudo -k` only if root recomputes the same manifest hash.
