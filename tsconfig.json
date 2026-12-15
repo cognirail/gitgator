@@ -16,6 +16,6 @@
     "verbatimModuleSyntax": true,
     "skipLibCheck": true
   },
-  "include": ["src/**/*.ts", "eslint.config.mjs"],
+  "include": ["src/**/*.ts", "docs/demo/*.ts", "eslint.config.mjs"],
   "exclude": ["node_modules"]
 }

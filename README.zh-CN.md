@@ -44,6 +44,34 @@ gitGator 把检查挪到你够不着的地方：**你的账号里根本没有 Gi
 - 对你、你的脚本、每个 agent 一视同仁：`--no-verify`、换 hooks 路径、用 GUI 客户端都绕不过去。
 - 误报一条命令解决：拒绝信息里直接给出可运行的 `gitgator allow add …`。
 
+## 实际效果
+
+用真实的 helper、网关与扫描录制，GitHub 换成本机替身（`docs/demo/record.sh` 可重录）。终端输出是英文。
+
+### `--no-verify` 绕不过去
+
+![git push --no-verify 照样被网关拒绝](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/01-no-bypass.gif)
+
+### 你的关键字：公开仓拦，私有仓放行
+
+![含关键字的推送在公开仓被拒，在私有仓通过](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/02-keywords.gif)
+
+### 只认你的提交身份
+
+![用公司邮箱提交的推送被拒](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/03-identity.gif)
+
+### 只推你列出的 owner
+
+![推往 owners 之外的仓被拒](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/04-owners.gif)
+
+### 其他 host 原样放行；挂着公司 remote 的仓推不上 GitHub
+
+![推放行 host 直接通过；同一个仓推 GitHub 被拒](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/05-hosts.gif)
+
+### 误报一条命令解决
+
+![拒绝信息给出 gitgator allow add；执行后同一次推送通过](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/06-false-positive.gif)
+
 ## 怎么工作
 
 ```

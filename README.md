@@ -44,6 +44,34 @@ Not a fit if you need team-wide central policy (use GitHub Secret Protection), w
 - The same rules for you, your scripts and every agent: `--no-verify`, another hooks path or a GUI client don't get around them.
 - A false positive is one command away: the rejection prints a ready-to-run `gitgator allow add …`.
 
+## See it in action
+
+Recorded with the real helper, gateway and scanner against a local stand-in for GitHub (`docs/demo/record.sh` re-records them).
+
+### `--no-verify` doesn't get around it
+
+![git push --no-verify is still refused by the gateway](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/01-no-bypass.gif)
+
+### Your keywords: blocked on public repos, allowed on private ones
+
+![a keyword push is refused on a public repo and goes through on a private one](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/02-keywords.gif)
+
+### Only your commit identity
+
+![a commit authored with a work email is refused](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/03-identity.gif)
+
+### Only the owners you list
+
+![a push to a repo outside owners is refused](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/04-owners.gif)
+
+### Other hosts pass through; a repo with a work remote never reaches GitHub
+
+![a push to a pass host goes straight through; the same repo is refused on GitHub](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/05-hosts.gif)
+
+### A false positive is one command
+
+![the rejection prints gitgator allow add; after it, the same push goes through](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/06-false-positive.gif)
+
 ## How it works
 
 ```
