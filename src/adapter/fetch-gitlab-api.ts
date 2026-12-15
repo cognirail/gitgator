@@ -1,4 +1,4 @@
-// 用 node 内置 fetch 问 GitLab 项目的可见性。令牌从网关凭据文件里按主机取，只进请求头（PRIVATE-TOKEN），不进 argv 与日志。
+// 用 node 内置 fetch 问 GitLab 项目的可见性与令牌自身。令牌从网关凭据文件里按主机取，只进请求头（PRIVATE-TOKEN），不进 argv 与日志；不跟重定向，带令牌的头不会被转到别处。
 import { findGitlabToken } from '../domain/gitlab.ts';
 import type { FileSystem } from '../port/file-system.ts';
 import type { GithubApi, RepositoryLookup } from '../port/github-api.ts';
@@ -46,7 +46,11 @@ export class FetchGitlabApi implements Pick<GithubApi, 'getRepository'> {
     try {
       const response = await this.fetchFunction(
         `${this.apiBase}${this.host}/api/v4/personal_access_tokens/self`,
-        { headers: { 'PRIVATE-TOKEN': token }, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) },
+        {
+          headers: { 'PRIVATE-TOKEN': token },
+          redirect: 'error',
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        },
       );
       const body: unknown = response.status === 200 ? await response.json() : undefined;
       if (typeof body !== 'object' || body === null) {
@@ -71,6 +75,7 @@ export class FetchGitlabApi implements Pick<GithubApi, 'getRepository'> {
     try {
       response = await this.fetchFunction(url, {
         headers: token === undefined ? {} : { 'PRIVATE-TOKEN': token },
+        redirect: 'error',
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
     } catch {

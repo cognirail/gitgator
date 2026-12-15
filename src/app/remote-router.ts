@@ -27,7 +27,7 @@ export class RemoteRouter {
       port: remote.port,
     });
     return resolution.ok
-      ? settleSshCheck(decision, resolution.hostname)
+      ? settleSshCheck(decision, resolution.hostname, this.policy.gitlabHosts)
       : refuseUnresolved(resolution, remote.host);
   }
 }

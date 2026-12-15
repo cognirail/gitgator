@@ -28,6 +28,7 @@ const REASONS: readonly RefuseReason[] = [
   { code: 'sshCommandNotSsh', source: 's', host: 'h' },
   { code: 'sshUnresolved', host: 'h' },
   { code: 'sshAliasToGithub', host: 'h', destination: 'github.com' },
+  { code: 'sshAliasToGitlab', host: 'h', destination: 'code.example.com' },
   { code: 'hostNotAllowed', host: 'h' },
 ];
 

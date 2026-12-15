@@ -55,9 +55,9 @@ void test('classifyRemote redacts tokens from refusal messages', () => {
 void test('settleSshCheck refuses ssh aliases that land on GitHub', () => {
   const check = classifyRemote('git@gitlab.example.com:x/y', POLICY, []);
   assert.ok(check.kind === 'sshCheck');
-  assert.equal(settleSshCheck(check, 'gitlab.example.com').kind, 'pass');
+  assert.equal(settleSshCheck(check, 'gitlab.example.com', []).kind, 'pass');
   for (const destination of ['github.com', 'SSH.GitHub.com']) {
-    const route = settleSshCheck(check, destination);
+    const route = settleSshCheck(check, destination, []);
     assert.equal(
       route.kind === 'refuse' ? route.reason.code : route.kind,
       'sshAliasToGithub',
@@ -75,4 +75,12 @@ void test('classifyRemote hands GitLab hosts to the gateway with host and projec
     kind: 'gateway',
     target: 'github.com/HaloXie/r',
   });
+});
+
+void test('settleSshCheck refuses ssh aliases that land on a gitlab_hosts host', () => {
+  const check = classifyRemote('git@gitlab.example.com:team/app', POLICY, []);
+  assert.ok(check.kind === 'sshCheck');
+  const route = settleSshCheck(check, 'Code.Corp.net', POLICY.gitlabHosts);
+  assert.ok(route.kind === 'refuse');
+  assert.equal(route.reason.code, 'sshAliasToGitlab');
 });

@@ -81,6 +81,9 @@ export const ZH: Catalog = {
       case 'sshAliasToGithub': {
         return `${reason.host} 经 SSH 配置实际连到 ${reason.destination}：GitHub 只经网关，不能走放行分支`;
       }
+      case 'sshAliasToGitlab': {
+        return `${reason.host} 经 SSH 配置实际连到 ${reason.destination}：gitlab_hosts 里的主机只经网关，不能走放行分支`;
+      }
       case 'hostNotAllowed': {
         return `${reason.host} 不在放行名单：要放行就在 ${CONFIG_FILE} 的 pass_hosts 加上它`;
       }

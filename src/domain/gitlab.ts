@@ -129,11 +129,14 @@ export const GITLAB_CREDENTIALS = '.gitlab-credentials';
 /** 网关对 GitLab 的 git 操作只用这份凭据：先清掉账号全局的 helper，再接 store，令牌不会被写进 GitHub 那份文件 */
 export function gitlabCredentialConfig(credentialsFile: string): Readonly<Record<string, string>> {
   return {
-    GIT_CONFIG_COUNT: '2',
+    GIT_CONFIG_COUNT: '3',
     GIT_CONFIG_KEY_0: 'credential.helper',
     GIT_CONFIG_VALUE_0: '',
     GIT_CONFIG_KEY_1: 'credential.helper',
     GIT_CONFIG_VALUE_1: `store --file=${credentialsFile}`,
+    // 改名 / 迁移后的旧路径会被重定向到别的项目：规则按请求路径判，不跟重定向，失败即关
+    GIT_CONFIG_KEY_2: 'http.followRedirects',
+    GIT_CONFIG_VALUE_2: 'false',
   };
 }
 

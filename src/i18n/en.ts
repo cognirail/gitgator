@@ -81,6 +81,9 @@ export const EN: Catalog = {
       case 'sshAliasToGithub': {
         return `${reason.host} actually connects to ${reason.destination} via SSH config: GitHub goes only through the gateway, cannot take the pass route`;
       }
+      case 'sshAliasToGitlab': {
+        return `${reason.host} actually connects to ${reason.destination} via SSH config: hosts in gitlab_hosts go only through the gateway, cannot take the pass route`;
+      }
       case 'hostNotAllowed': {
         return `${reason.host} is not in pass_hosts: to pass it, add it to pass_hosts in ${CONFIG_FILE}`;
       }

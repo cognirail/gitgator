@@ -23,6 +23,7 @@ export type RefuseReason =
   | { readonly code: 'sshCommandNotSsh'; readonly source: string; readonly host: string }
   | { readonly code: 'sshUnresolved'; readonly host: string }
   | { readonly code: 'sshAliasToGithub'; readonly host: string; readonly destination: string }
+  | { readonly code: 'sshAliasToGitlab'; readonly host: string; readonly destination: string }
   | { readonly code: 'hostNotAllowed'; readonly host: string };
 
 export type Route =
@@ -91,11 +92,18 @@ function classifyGithub(
     : refuse({ code: 'ownerNotAllowed', owner: repository.owner });
 }
 
-/** ssh 解析出的实际主机名指到 GitHub 就拒，否则放行 */
-export function settleSshCheck(check: PendingSshCheck, destination: string): Route {
+/** ssh 解析出的实际主机名指到 GitHub 或 gitlab_hosts 里的主机就拒（它们只经网关），否则放行 */
+export function settleSshCheck(
+  check: PendingSshCheck,
+  destination: string,
+  gitlabHosts: readonly string[],
+): Route {
   const host = destination.toLowerCase();
-  return host === GITHUB_HOST || host.endsWith(`.${GITHUB_HOST}`)
-    ? refuse({ code: 'sshAliasToGithub', host: check.remote.host, destination: host })
+  if (host === GITHUB_HOST || host.endsWith(`.${GITHUB_HOST}`)) {
+    return refuse({ code: 'sshAliasToGithub', host: check.remote.host, destination: host });
+  }
+  return gitlabHosts.includes(host)
+    ? refuse({ code: 'sshAliasToGitlab', host: check.remote.host, destination: host })
     : { kind: 'pass', remote: check.remote, pattern: check.pattern };
 }
 
