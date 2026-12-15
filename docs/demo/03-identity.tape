@@ -2,10 +2,10 @@ Output "docs/assets/demo/03-identity.gif"
 Source docs/demo/setup.tape
 Type "# A commit signed with your work email"
 Enter
-Sleep 1200ms
+Sleep 2500ms
 Type "git commit -q --allow-empty -m 'fix typo' --author='Halo <halo@work.example>'"
 Enter
-Sleep 1200ms
+Sleep 2500ms
 Type "git push origin main"
 Enter
-Sleep 4s
+Sleep 8s

@@ -5,7 +5,7 @@ Set Width 1320
 Set Height 520
 Set Padding 20
 Set Theme "Builtin Dark"
-Set TypingSpeed 25ms
+Set TypingSpeed 60ms
 
 Hide
 Type "source /tmp/gitgator-demo/env.sh && clear"
