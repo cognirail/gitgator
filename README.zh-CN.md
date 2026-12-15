@@ -72,6 +72,10 @@ gitGator 把检查挪到你够不着的地方：**你的账号里根本没有 Gi
 
 ![拒绝信息给出 gitgator allow add；执行后同一次推送通过](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/06-false-positive.gif)
 
+### 密钥：私有仓也拦
+
+![带 AWS 密钥推往私有仓被拒](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/07-secrets.gif)
+
 ## 怎么工作
 
 ```

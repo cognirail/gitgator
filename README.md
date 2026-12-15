@@ -72,6 +72,10 @@ Recorded with the real helper, gateway and scanner against a local stand-in for 
 
 ![the rejection prints gitgator allow add; after it, the same push goes through](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/06-false-positive.gif)
 
+### Secrets are refused on any repo, private ones included
+
+![a push carrying an AWS key to a private repo is refused](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/07-secrets.gif)
+
 ## How it works
 
 ```
