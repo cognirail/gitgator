@@ -355,10 +355,19 @@ void test('GitLab：回传给推送者的 remote: 行与拒收原文都打码', 
   const rejecting = new FakeGatewayGit([`${OLD}\trefs/heads/main\n`]);
   rejecting.pushResult = {
     exitCode: 1,
-    output: `!\trefs/heads/main\t[remote rejected] ${fakeKey}\n`,
+    output: `!\trefs/heads/main\t[remote rejected] protected-branch ${fakeKey}\n`,
   };
   const refused = await runGitlab(preReceive({ git: rejecting, policy: GITLAB_POLICY }).gateway);
   const notice = onlyNotice(refused);
   assert.ok(notice.code === 'upstreamRejected');
+  assert.match(notice.output, /protected-branch/);
   assert.ok(!notice.output.includes(fakeKey), notice.output);
+
+  const unknown = new FakeGatewayGit([`${OLD}\trefs/heads/main\n`, `${OLD}\trefs/heads/main\n`]);
+  unknown.pushResult = { exitCode: 128, output: `fatal: connection-reset ${fakeKey}\n` };
+  const unsettled = await runGitlab(preReceive({ git: unknown, policy: GITLAB_POLICY }).gateway);
+  const unknownNotice = onlyNotice(unsettled);
+  assert.ok(unknownNotice.code === 'forwardUnknown');
+  assert.match(unknownNotice.output, /connection-reset/);
+  assert.ok(!unknownNotice.output.includes(fakeKey), unknownNotice.output);
 });
