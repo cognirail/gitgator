@@ -52,29 +52,71 @@ Recorded with the real helper, gateway and scanner against a local stand-in for 
 
 ![git push --no-verify is still refused by the gateway](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/01-no-bypass.gif)
 
+<details><summary>Full output as one still image</summary>
+
+![full output](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/01-no-bypass.png)
+
+</details>
+
 ### Your keywords: blocked on public repos, allowed on private ones
 
 ![a keyword push is refused on a public repo and goes through on a private one](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/02-keywords.gif)
+
+<details><summary>Full output as one still image</summary>
+
+![full output](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/02-keywords.png)
+
+</details>
 
 ### Only your commit identity
 
 ![a commit authored with a work email is refused](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/03-identity.gif)
 
+<details><summary>Full output as one still image</summary>
+
+![full output](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/03-identity.png)
+
+</details>
+
 ### Only the owners you list
 
 ![a push to a repo outside owners is refused](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/04-owners.gif)
+
+<details><summary>Full output as one still image</summary>
+
+![full output](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/04-owners.png)
+
+</details>
 
 ### Other hosts pass through; a repo with a work remote never reaches GitHub
 
 ![a push to a pass host goes straight through; the same repo is refused on GitHub](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/05-hosts.gif)
 
+<details><summary>Full output as one still image</summary>
+
+![full output](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/05-hosts.png)
+
+</details>
+
 ### A false positive is one command
 
 ![the rejection prints gitgator allow add; after it, the same push goes through](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/06-false-positive.gif)
 
+<details><summary>Full output as one still image</summary>
+
+![full output](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/06-false-positive.png)
+
+</details>
+
 ### Secrets are refused on any repo, private ones included
 
 ![a push carrying an AWS key to a private repo is refused](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/07-secrets.gif)
+
+<details><summary>Full output as one still image</summary>
+
+![full output](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/07-secrets.png)
+
+</details>
 
 ## How it works
 

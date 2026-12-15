@@ -52,29 +52,71 @@ gitGator 把检查挪到你够不着的地方：**你的账号里根本没有 Gi
 
 ![git push --no-verify 照样被网关拒绝](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/01-no-bypass.gif)
 
+<details><summary>完整输出（静态图）</summary>
+
+![完整输出](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/01-no-bypass.png)
+
+</details>
+
 ### 你的关键字：公开仓拦，私有仓放行
 
 ![含关键字的推送在公开仓被拒，在私有仓通过](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/02-keywords.gif)
+
+<details><summary>完整输出（静态图）</summary>
+
+![完整输出](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/02-keywords.png)
+
+</details>
 
 ### 只认你的提交身份
 
 ![用公司邮箱提交的推送被拒](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/03-identity.gif)
 
+<details><summary>完整输出（静态图）</summary>
+
+![完整输出](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/03-identity.png)
+
+</details>
+
 ### 只推你列出的 owner
 
 ![推往 owners 之外的仓被拒](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/04-owners.gif)
+
+<details><summary>完整输出（静态图）</summary>
+
+![完整输出](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/04-owners.png)
+
+</details>
 
 ### 其他 host 原样放行；挂着公司 remote 的仓推不上 GitHub
 
 ![推放行 host 直接通过；同一个仓推 GitHub 被拒](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/05-hosts.gif)
 
+<details><summary>完整输出（静态图）</summary>
+
+![完整输出](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/05-hosts.png)
+
+</details>
+
 ### 误报一条命令解决
 
 ![拒绝信息给出 gitgator allow add；执行后同一次推送通过](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/06-false-positive.gif)
 
+<details><summary>完整输出（静态图）</summary>
+
+![完整输出](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/06-false-positive.png)
+
+</details>
+
 ### 密钥：私有仓也拦
 
 ![带 AWS 密钥推往私有仓被拒](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/07-secrets.gif)
+
+<details><summary>完整输出（静态图）</summary>
+
+![完整输出](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/07-secrets.png)
+
+</details>
 
 ## 怎么工作
 

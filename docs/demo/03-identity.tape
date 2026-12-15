@@ -9,3 +9,4 @@ Sleep 2500ms
 Type "git push origin main"
 Enter
 Sleep 8s
+Screenshot "/tmp/gitgator-demo/shot-1.png"

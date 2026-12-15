@@ -9,6 +9,7 @@ Sleep 2500ms
 Type "git push origin main"
 Enter
 Sleep 8s
+Screenshot "/tmp/gitgator-demo/shot-1.png"
 Ctrl+L
 Type "# ...and allowed on private ones"
 Enter
@@ -16,3 +17,4 @@ Sleep 2500ms
 Type "git push https://github.com/halo/notes.git main"
 Enter
 Sleep 8s
+Screenshot "/tmp/gitgator-demo/shot-2.png"

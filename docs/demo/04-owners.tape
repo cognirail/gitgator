@@ -6,3 +6,4 @@ Sleep 2500ms
 Type "git push https://github.com/someone/demo.git main"
 Enter
 Sleep 8s
+Screenshot "/tmp/gitgator-demo/shot-1.png"

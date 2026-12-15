@@ -12,3 +12,4 @@ Sleep 6s
 Type "# Your account has no GitHub write token: every push goes through the gateway"
 Enter
 Sleep 8s
+Screenshot "/tmp/gitgator-demo/shot-1.png"

@@ -12,6 +12,7 @@ Sleep 2500ms
 Type "git push gitlab main"
 Enter
 Sleep 6s
+Screenshot "/tmp/gitgator-demo/shot-1.png"
 Ctrl+L
 Type "# A repo that also points at a work host never goes to GitHub"
 Enter
@@ -19,3 +20,4 @@ Sleep 2500ms
 Type "git push origin main"
 Enter
 Sleep 8s
+Screenshot "/tmp/gitgator-demo/shot-2.png"

@@ -9,6 +9,7 @@ Sleep 2500ms
 Type "git push origin main"
 Enter
 Sleep 8s
+Screenshot "/tmp/gitgator-demo/shot-1.png"
 Hide
 Type `echo 'github.com/halo/demo NOTICE kw:acme-corp' >> "$DEMO_ALLOW" && clear`
 Enter
@@ -20,3 +21,4 @@ Sleep 2500ms
 Type "git push origin main"
 Enter
 Sleep 8s
+Screenshot "/tmp/gitgator-demo/shot-2.png"
