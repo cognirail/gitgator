@@ -29,3 +29,5 @@ main 上改了 `package.json` 或 `.github/workflows/release.yml` 的推送会�
 
 - 改动只在 worktree 的分支上做；源码仓主工作树停在 main，不在上面改。
 - 推自己的分支，开 PR 合入 main；不推 main，也不 `git push origin <分支>:main`。
+- 推完分支由 agent 直接开 PR（标题与说明取自提交），不等维护者手动开；合入由维护者做。
+- PR 合入后删分支：远端由仓设置自动删，本地的 worktree 与分支由开 PR 的一方清掉。
