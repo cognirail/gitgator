@@ -17,8 +17,7 @@ export type PolicyFile =
   | 'pass_hosts'
   | 'refuse_remote_hosts'
   | 'gitlab_hosts'
-  | 'deny_tags'
-  | 'allow_auto_merge';
+  | 'deny_tags';
 const LANGUAGE_FILE = 'lang';
 
 export type PolicyLoad<T> =
@@ -66,7 +65,7 @@ export class GatewayPolicy {
   }
 
   private async loadProjectPatterns(
-    file: 'deny_tags' | 'allow_auto_merge',
+    file: 'deny_tags',
   ): Promise<PolicyLoad<readonly ProjectPattern[]>> {
     const items = await this.readList(file);
     if (!items.ok) {
@@ -126,16 +125,10 @@ export class GatewayPolicy {
     return this.readList('gitlab_hosts');
   }
 
-  /** 两份都可以为空；任何一行不是合格的项目通配，按规则不可用拒推 */
+  /** 可以为空；任何一行不是合格的项目通配，按规则不可用拒推 */
   async loadGitlabRules(): Promise<PolicyLoad<GitlabRules>> {
     const denyTags = await this.loadProjectPatterns('deny_tags');
-    if (!denyTags.ok) {
-      return denyTags;
-    }
-    const allowAutoMerge = await this.loadProjectPatterns('allow_auto_merge');
-    return allowAutoMerge.ok
-      ? { ok: true, value: { denyTags: denyTags.value, allowAutoMerge: allowAutoMerge.value } }
-      : allowAutoMerge;
+    return denyTags.ok ? { ok: true, value: { denyTags: denyTags.value } } : denyTags;
   }
 
   async loadKeywordRules(): Promise<PolicyLoad<readonly Rule[]>> {

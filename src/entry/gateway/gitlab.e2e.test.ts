@@ -35,14 +35,13 @@ interface World extends InstalledGateway {
   readonly received: string;
 }
 
-function install(projectPath: string, options: { readonly allowAutoMerge?: string } = {}): World {
+function install(projectPath: string): World {
   const fixture = new GitFixture();
   fixtures.push(fixture);
   const installed = installGateway(fixture, {
     apiBase: api.base,
     gitlabHosts: `${HOST}\n`,
     denyTags: `${HOST}/ops/*\n`,
-    allowAutoMerge: options.allowAutoMerge ?? '',
   });
   const root = path.dirname(path.dirname(path.dirname(installed.upstream)));
   writeFileSync(
@@ -150,22 +149,16 @@ void test('push options 原样转给 GitLab，上游回的 MR 链接传回推送
   assert.equal(record.vis, 'private');
 });
 
-void test('自动合并的 push option 默认拒推，allow_auto_merge 命中才放行', async () => {
+void test('自动合并的 push option 一律拒推，上游不动', async () => {
   const refused = install('ops/Deploy');
   refused.fixture.write('b.txt', 'clean\n');
   refused.fixture.commit('add b');
   const option = 'merge_request.merge_when_pipeline_succeeds';
   const denied = await push(refused, ['-o', 'merge_request.create', '-o', option, 'main:feature']);
   assert.notEqual(denied.status, 0);
-  assert.match(denied.stderr, /allow_auto_merge/);
+  assert.match(denied.stderr, /merge_when_pipeline_succeeds/);
   assert.equal(projectRef(refused, 'refs/heads/feature'), '');
   assert.equal(lastLog(refused).stage, 'rules');
-
-  const allowed = install('ops/Deploy', { allowAutoMerge: `${HOST}/ops/**\n` });
-  allowed.fixture.write('b.txt', 'clean\n');
-  allowed.fixture.commit('add b');
-  const result = await push(allowed, ['-o', option, 'main:feature']);
-  assert.equal(result.status, 0, result.stderr);
 });
 
 void test('deny_tags 项目拒推 tag，分支照常；不在 deny_tags 的项目可推 tag', async () => {

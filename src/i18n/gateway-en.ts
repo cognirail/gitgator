@@ -154,7 +154,7 @@ function renderGitlabRule(issue: GitlabRuleIssue): string {
       return `${issue.project} is in deny_tags, the gateway does not push tags (${issue.ref}): create the tag on the GitLab page, or push it with your own credentials`;
     }
     case 'autoMergeRefused': {
-      return `${issue.project} is not in allow_auto_merge, push option ${issue.option.trim()} is refused: drop it and push again, merge on the GitLab page`;
+      return `the gateway does not accept merge-when-pipeline-succeeds (push option ${issue.option.trim()} for ${issue.project}): drop it and push again, merge on the GitLab page`;
     }
   }
 }

@@ -96,7 +96,7 @@ gitgator install
 | `执行链校验未过（跑 gitgator doctor 看明细）` / `网关部件缺失或为空：…`                                                                                                      | 网关会执行或读入的文件被改得非 root 可写，或缺了 | `gitgator doctor` 看是哪个路径                                                                                                            |
 | `关键字表第 N 行：word: 后面是空的，写成 word:<词>` / `allow 第 N 行要三列：<仓> <路径通配> <规则通配>` / `读不到网关规则文件 …`                                             | 已激活的规则文件坏了                             | 改 `~/.config/gitgator/` 下对应文件后 `gitgator update`                                                                                   |
 | `<项目> 在 deny_tags 里，网关不推 tag（<ref>）：…`                                                                                                                           | 往部署类项目推 tag                               | tag 在 GitLab 页面上建，或经你自己的凭据推                                                                                                |
-| `<项目> 不在 allow_auto_merge 里，不接受 push option <选项>：…`                                                                                                              | 建 MR 时带了「流水线通过后自动合并」             | 去掉该 `-o` 重推，合并在 GitLab 页面上点                                                                                                  |
+| `网关不接受「流水线通过后自动合并」（<项目> 的 push option <选项>）：…`                                                                                                      | 建 MR 时带了「流水线通过后自动合并」             | 去掉该 `-o` 重推，合并在 GitLab 页面上点                                                                                                  |
 | `网关凭据文件 … 里没有 <host> 的写令牌：…`                                                                                                                                   | 没放 GitLab 写令牌                               | 按 §6.5 放好                                                                                                                              |
 | `网关内部出错，按拦截处理：…`                                                                                                                                                | 网关意外异常                                     | 附原文报 issue；`gitgator doctor`                                                                                                         |
 
@@ -158,7 +158,6 @@ gitgator install
 | `refuse_remote_hosts` | 可选                                                                                                 | 同时有 GitHub 与这些 host remote 的仓拒推 GitHub（防手滑）                                                                                                                       |
 | `gitlab_hosts`        | 可选                                                                                                 | 经网关写的 GitLab host，空格分隔，只收精确 host；先于 `pass_hosts` 判，同时出现时按 `gitlab_hosts` 走（§6.5）                                                                    |
 | `deny_tags`           | 可选                                                                                                 | 拒推 tag 的项目，空格分隔，`<host>/<路径通配>`（通配同 allow 清单），host 必须在 `gitlab_hosts` 里；对 tag 的新建、移动、删除都拒                                                |
-| `allow_auto_merge`    | 可选                                                                                                 | 允许带「流水线通过后自动合并」push option 的项目，写法同 `deny_tags`；不写即所有项目都拒                                                                                         |
 | `source`              | 安装第 1–3 步结束时，以及在源码 checkout 里跑 `update` / 一键 `install` 激活成功后自动写（同值不写） | 本仓（gitGator 源码 checkout）的绝对路径；装好后的 `gitgator` 从这里导出版本                                                                                                     |
 
 ### 6.2 关键字表
@@ -199,9 +198,9 @@ helper 和网关只读固定入口下已激活的那份规则，改 `~/.config/g
 
 1. 在 GitLab 建 personal access token，scope 恰为 `read_api` + `write_repository`（不要 `api`：它能直接调写 API 合并 MR）。
 2. 在你自己的终端写进 gitgator 名下（不要经 agent，令牌不进命令行历史）：`sudo -u gitgator sh -c 'umask 077; cat >> ~/.gitlab-credentials'`，粘贴一行 `https://oauth2:<令牌>@<host>` 后 Ctrl-D。
-3. config 写 `gitlab_hosts`（以及按需的 `deny_tags` / `allow_auto_merge`），`gitgator update`；`gitgator doctor` 里网关自检会核每个 host 的令牌有效、未停用、scope 恰为这两个。
+3. config 写 `gitlab_hosts`（以及按需的 `deny_tags`），`gitgator update`；`gitgator doctor` 里网关自检会核每个 host 的令牌有效、未停用、scope 恰为这两个。
 
-适用范围：GitLab 部署在 `https://<host>/` 根路径、默认 443 端口（带别的端口的 http(s) 地址按认不出拒；SSH 地址照样经网关，转推走 HTTPS）；令牌自检用的 `GET /personal_access_tokens/self` 要 GitLab 15.5 起；自动合并的 push option 在 17.11 前叫 `merge_when_pipeline_succeeds`，之后加了 `auto_merge`，两个都拒。凭据行的用户名 GitLab 不校验，示例写 `oauth2`。`deny_tags` / `allow_auto_merge` 的路径写项目路径本身，不带 `.git`、不以 `/` 结尾，否则 `update` 按格式错误拒。
+适用范围：GitLab 部署在 `https://<host>/` 根路径、默认 443 端口（带别的端口的 http(s) 地址按认不出拒；SSH 地址照样经网关，转推走 HTTPS）；令牌自检用的 `GET /personal_access_tokens/self` 要 GitLab 15.5 起；自动合并的 push option 在 17.11 前叫 `merge_when_pipeline_succeeds`，之后加了 `auto_merge`，两个都拒。凭据行的用户名 GitLab 不校验，示例写 `oauth2`。`deny_tags` 的路径写项目路径本身，不带 `.git`、不以 `/` 结尾，否则 `update` 按格式错误拒。
 
 建 MR 走推送：`git push -o merge_request.create -o merge_request.target=<分支> -o merge_request.title=<标题> origin <分支>`，GitLab 回的 MR 链接原样显示。不防：你账号里留着带 `api` 的 GitLab 令牌或浏览器登录态时，网关只是推荐路径，agent 直接调 API 或网页操作都能越过它。
 

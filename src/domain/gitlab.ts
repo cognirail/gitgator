@@ -93,7 +93,6 @@ export type GitlabRuleIssue =
 
 export interface GitlabRules {
   readonly denyTags: readonly ProjectPattern[];
-  readonly allowAutoMerge: readonly ProjectPattern[];
 }
 
 /** refs：本次推送改动的 ref 名；options：客户端带来的 push options（原样，可能带 =值） */
@@ -110,13 +109,9 @@ export function checkGitlabPush(
       return { code: 'tagRefused', project: display, ref };
     }
   }
-  if (!isProjectMatched(rules.allowAutoMerge, project)) {
-    const option = options.find((text) => AUTO_MERGE_OPTIONS.has(optionName(text)));
-    if (option !== undefined) {
-      return { code: 'autoMergeRefused', project: display, option };
-    }
-  }
-  return undefined;
+  // 自动合并没有放行开关：合并只在 GitLab 页面上由人点
+  const option = options.find((text) => AUTO_MERGE_OPTIONS.has(optionName(text)));
+  return option === undefined ? undefined : { code: 'autoMergeRefused', project: display, option };
 }
 
 /** push option 的名字部分：去掉 =值，去首尾空白，小写（GitLab 按名字认，不分大小写写法也拦） */

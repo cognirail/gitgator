@@ -153,7 +153,7 @@ function renderGitlabRule(issue: GitlabRuleIssue): string {
       return `${issue.project} 在 deny_tags 里，网关不推 tag（${issue.ref}）：tag 在 GitLab 页面上建，或经你自己的凭据推`;
     }
     case 'autoMergeRefused': {
-      return `${issue.project} 不在 allow_auto_merge 里，不接受 push option ${issue.option.trim()}：去掉它再推，合并在 GitLab 页面上点`;
+      return `网关不接受「流水线通过后自动合并」（${issue.project} 的 push option ${issue.option.trim()}）：去掉它再推，合并在 GitLab 页面上点`;
     }
   }
 }

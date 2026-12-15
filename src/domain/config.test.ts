@@ -31,7 +31,6 @@ void test('parseConfig fills defaults when only required keys are present', () =
     canaries: [],
     gitlabHosts: [],
     denyTags: [],
-    allowAutoMerge: [],
   });
 });
 
@@ -98,12 +97,10 @@ void test('parseConfig reads the GitLab keys in lowercase', () => {
   const result = parseLines(
     'gitlab_hosts = Code.Example.com',
     'deny_tags = code.example.com/Ops/*',
-    'allow_auto_merge = code.example.com/team/**',
   );
   assert.ok(result.ok);
   assert.deepEqual(result.config.gitlabHosts, ['code.example.com']);
   assert.deepEqual(result.config.denyTags, ['code.example.com/ops/*']);
-  assert.deepEqual(result.config.allowAutoMerge, ['code.example.com/team/**']);
 });
 
 void test('parseConfig refuses GitLab rules whose host is not in gitlab_hosts', () => {

@@ -30,7 +30,6 @@ const CODE = project('team/app');
 
 const RULES: GitlabRules = {
   denyTags: patterns('code.example.com/ops/*'),
-  allowAutoMerge: patterns('code.example.com/team/**'),
 };
 
 void test('parseGitlabProject keeps nested groups and the display case, strips one .git', () => {
@@ -79,7 +78,7 @@ void test('checkGitlabPush refuses tag refs only on deny_tags projects', () => {
   assert.equal(checkGitlabPush(CODE, ['refs/tags/v1'], [], RULES), undefined);
 });
 
-void test('checkGitlabPush refuses both auto-merge options unless allow_auto_merge matches', () => {
+void test('checkGitlabPush refuses both auto-merge options on every project', () => {
   for (const option of [
     'merge_request.merge_when_pipeline_succeeds',
     'merge_request.auto_merge',
@@ -90,7 +89,10 @@ void test('checkGitlabPush refuses both auto-merge options unless allow_auto_mer
       'autoMergeRefused',
       option,
     );
-    assert.equal(checkGitlabPush(CODE, ['refs/heads/x'], [option], RULES), undefined, option);
+    assert.equal(
+      checkGitlabPush(CODE, ['refs/heads/x'], [option], RULES)?.code,
+      'autoMergeRefused',
+    );
   }
   const options = ['merge_request.create', 'merge_request.target=main', 'merge_request.draft'];
   assert.equal(checkGitlabPush(DEPLOY, ['refs/heads/x'], options, RULES), undefined);

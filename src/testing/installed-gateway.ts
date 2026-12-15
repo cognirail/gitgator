@@ -26,7 +26,6 @@ export interface InstallOptions {
   /** 下面三份 GitLab 规则，一行一项；默认都为空 */
   readonly gitlabHosts?: string;
   readonly denyTags?: string;
-  readonly allowAutoMerge?: string;
 }
 
 /** isEnvCleared：与生产的 gitgator-serve 一样经 env -i 启动解释器 */
@@ -68,7 +67,6 @@ export function installGateway(fixture: GitFixture, options: InstallOptions): In
     refuse_remote_hosts: options.refuseRemoteHosts ?? '',
     gitlab_hosts: options.gitlabHosts ?? '',
     deny_tags: options.denyTags ?? '',
-    allow_auto_merge: options.allowAutoMerge ?? '',
   };
   for (const [name, text] of Object.entries(policy)) {
     writeFileSync(path.join(library, 'policy', name), text);

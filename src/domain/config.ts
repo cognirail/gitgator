@@ -28,8 +28,6 @@ export interface UserConfig {
   readonly gitlabHosts: readonly string[];
   /** 拒推 tag 的 GitLab 项目通配（<host>/<路径通配>，小写） */
   readonly denyTags: readonly string[];
-  /** 放行「自动合并」push option 的 GitLab 项目通配；不在里面的一律拒 */
-  readonly allowAutoMerge: readonly string[];
   /** 源码 checkout 的真实绝对路径（install 在源码里跑时写下）；PATH 上的已装版本靠它找 examples 与导出源 */
   readonly source?: string;
 }
@@ -47,7 +45,6 @@ interface ConfigValues {
   readonly source: string;
   readonly gitlab_hosts: readonly string[];
   readonly deny_tags: readonly string[];
-  readonly allow_auto_merge: readonly string[];
 }
 export type ConfigKey = keyof ConfigValues;
 
@@ -90,7 +87,6 @@ const PARSERS: { readonly [K in ConfigKey]: (raw: string) => ConfigValues[K] | u
   source: (raw) => (SOURCE.test(raw) ? raw : undefined),
   gitlab_hosts: (raw) => parseWordList(raw.toLowerCase(), isGitlabHost),
   deny_tags: parseProjectPatterns,
-  allow_auto_merge: parseProjectPatterns,
 };
 
 const REQUIRED_KEYS = ['owners', 'login', 'identity'] as const satisfies readonly ConfigKey[];
@@ -183,7 +179,6 @@ function buildConfig(draft: Draft): ConfigParseResult {
       canaries,
       gitlabHosts: draft.gitlab_hosts ?? [],
       denyTags: draft.deny_tags ?? [],
-      allowAutoMerge: draft.allow_auto_merge ?? [],
       ...(draft.source === undefined ? {} : { source: draft.source }),
     },
   };
@@ -210,15 +205,12 @@ function parseProjectPatterns(raw: string): readonly string[] | undefined {
   return parseWordList(raw.toLowerCase(), (word) => parseProjectPattern(word) !== undefined);
 }
 
-/** deny_tags、allow_auto_merge 的主机必须在 gitlab_hosts 里：写错主机会让规则悄悄不生效 */
+/** deny_tags 的主机必须在 gitlab_hosts 里：写错主机会让规则悄悄不生效 */
 function checkProjectHosts(draft: Draft): ConfigIssue[] {
   const hosts = draft.gitlab_hosts ?? [];
-  const keys = ['deny_tags', 'allow_auto_merge'] as const;
-  return keys.flatMap((key) =>
-    (draft[key] ?? [])
-      .filter((pattern) => !hosts.includes(pattern.slice(0, pattern.indexOf('/'))))
-      .map((pattern) => ({ code: 'gitlabHostUnknown' as const, key, pattern })),
-  );
+  return (draft.deny_tags ?? [])
+    .filter((pattern) => !hosts.includes(pattern.slice(0, pattern.indexOf('/'))))
+    .map((pattern) => ({ code: 'gitlabHostUnknown' as const, key: 'deny_tags' as const, pattern }));
 }
 
 function parseCanaries(raw: string): readonly GithubRepository[] | undefined {

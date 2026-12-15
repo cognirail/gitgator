@@ -153,7 +153,7 @@ git push（host 在 gitlab_hosts，先于 pass_hosts 判）
 - **建 MR 走推送**：agent 用 GitLab 的 push options 建 MR（`-o merge_request.create -o merge_request.target=<分支> -o merge_request.title=…`；GitLab 11.10 起支持），建 MR 也经过同一条推送路径，不代理 GitLab 的写 API。
 - **按项目的两条规则**，项目用 `<host>/<路径通配>` 匹配（通配语法同 allow 清单，按小写）：
   - `deny_tags`：拒绝对匹配项目的 `refs/tags/*` 做任何改动（新建、移动、删除）。
-  - 自动合并：默认拒绝 `merge_request.merge_when_pipeline_succeeds` 与 `merge_request.auto_merge`（17.11 起的新名字）；只有列进 `allow_auto_merge` 的项目才放行。
+  - 自动合并：一律拒绝 `merge_request.merge_when_pipeline_succeeds` 与 `merge_request.auto_merge`（17.11 起的新名字），没有放行开关：合并只在 GitLab 页面上由人点。
 - **不校验提交身份**：`identity` 是 GitHub noreply 身份，对 GitLab 没有意义；提交数照记进推送日志。
 - **内容扫描**：复用 GitHub 的扫描（§1 的拿不准就拒同样适用）。可见性用 GitLab API `projects/:path` 的 `visibility` 判断：只有 `public` 按公开仓处理，也就是再查一遍关键字；`internal` 与 `private` 只查密钥格式；查不到就按公开处理。allow 清单的仓写 `<host>/<项目路径>`。
 - **写令牌**：放在 gitgator 家目录的 `.gitlab-credentials`（0600，credential-store 格式，一行一个 host），由你在自己的终端写入。网关对 GitLab 的 git 操作经环境变量配置 `credential.helper`：先清空、再接 `store --file=<该文件>`，令牌不进 argv，也不会写进 GitHub 那份凭据。API 请求的令牌只进 `PRIVATE-TOKEN` 请求头。`check` 对每个 host 调 `personal_access_tokens/self`，令牌必须有效、未停用、scope 恰为 `read_api` + `write_repository`。
@@ -166,7 +166,6 @@ git push（host 在 gitlab_hosts，先于 pass_hosts 判）
 ```
 gitlab_hosts = code.example.com
 deny_tags = code.example.com/ops/deploy-*
-allow_auto_merge =
 ```
 
 **不防 / 前提**：
@@ -174,4 +173,4 @@ allow_auto_merge =
 - 你账号里还留着 GitLab 写令牌（`api` 作用域）或浏览器登录态时，网关只是推荐路径：agent 直接调 API，或绕开 pushInsteadOf，都能越过它，这时要靠你自己的其他手段兜底。只有把写令牌只放在 gitgator 名下、你的账号只留 `read_api` / `read_repository`，才和 GitHub 一样是硬拦截。
 - 网页端操作不经网关，这一点和 GitHub 相同（§1）。
 
-**测试**：`src/entry/gateway/gitlab.e2e.test.ts` 用本地 file:// 裸仓当 GitLab 上游（开 `receive.advertisePushOptions`，post-receive 记下收到的 options 并回一行 MR 链接），本机替身 API 提供 `visibility`。覆盖：push options 原样转发与 MR 链接回传、身份不校验；自动合并选项默认被拒、列进 `allow_auto_merge` 后放行；`deny_tags` 拒 tag；关键字只在 public 项目上拦。
+**测试**：`src/entry/gateway/gitlab.e2e.test.ts` 用本地 file:// 裸仓当 GitLab 上游（开 `receive.advertisePushOptions`，post-receive 记下收到的 options 并回一行 MR 链接），本机替身 API 提供 `visibility`。覆盖：push options 原样转发与 MR 链接回传、身份不校验；自动合并选项一律被拒；`deny_tags` 拒 tag；关键字只在 public 项目上拦。

@@ -39,7 +39,6 @@ export const TEST_USER_CONFIG: UserConfig = {
   canaries: [canaryRepository('halo/gitgator-canary')],
   gitlabHosts: [],
   denyTags: [],
-  allowAutoMerge: [],
 };
 
 /** read gate 要的一组替身，gate 字段可直接交给 runReadGate */

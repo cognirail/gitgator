@@ -57,7 +57,6 @@ const CONFIG: UserConfig = {
   canaries: [],
   gitlabHosts: [],
   denyTags: [],
-  allowAutoMerge: [],
 };
 const ACTIVATED: RootReply = () => ({
   exitCode: 0,
