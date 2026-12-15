@@ -13,6 +13,7 @@ const SECRET_PATTERNS = {
   'secret:anthropic': /sk-ant-[\w-]{20,}/,
   'secret:openai': /sk-(?:proj-)?[A-Za-z0-9]{32,}/,
   'secret:github': /gh[pousr]_[A-Za-z0-9]{36}|github_pat_\w{60,}/,
+  'secret:gitlab': /glpat-[\w-]{20,}/,
   'secret:aws': /AKIA[0-9A-Z]{16}/,
   'secret:slack': /xox[abprs]-[A-Za-z0-9-]{10,}/,
   'secret:google': /AIza[\w-]{35}/,

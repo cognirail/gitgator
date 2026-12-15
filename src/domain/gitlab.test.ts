@@ -61,6 +61,8 @@ void test('parseProjectPattern needs an exact GitLab host and a non-empty glob',
     'code.example.com',
     'code.example.com/',
     '*.example.com/a',
+    'code.example.com/ops/deploy.git',
+    'code.example.com/ops/',
     'github.com/a/b',
   ]) {
     assert.equal(parseProjectPattern(text), undefined, text);

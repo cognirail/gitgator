@@ -54,7 +54,12 @@ export function classifyRemote(
   }
   if (policy.gitlabHosts.includes(remote.host)) {
     const project = parseGitlabProject(remote.host, remote.path);
-    return project === undefined
+    // 网关只按默认端口的 https://<host>/ 转推：http(s) 地址带了别的端口就是另一个服务，不猜
+    const isOtherPort =
+      (remote.scheme === 'https' || remote.scheme === 'http') &&
+      remote.port !== undefined &&
+      remote.port !== '443';
+    return project === undefined || isOtherPort
       ? refuse({ code: 'invalidGitlabPath', url: redactRemoteUrl(url) })
       : { kind: 'gateway', target: `${project.host}/${project.path}` };
   }
@@ -98,7 +103,8 @@ export function settleSshCheck(
   destination: string,
   gitlabHosts: readonly string[],
 ): Route {
-  const host = destination.toLowerCase();
+  // 完整域名写法 host. 与 host 是同一台机器
+  const host = destination.toLowerCase().replace(/\.$/, '');
   if (host === GITHUB_HOST || host.endsWith(`.${GITHUB_HOST}`)) {
     return refuse({ code: 'sshAliasToGithub', host: check.remote.host, destination: host });
   }

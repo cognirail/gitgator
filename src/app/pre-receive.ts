@@ -143,12 +143,15 @@ export class PreReceive {
     if (issue !== undefined) {
       return { code: 'gitlabRule', issue };
     }
-    for (const { newOid } of updates) {
-      if (!isZeroOid(newOid)) {
-        run.commits += countLogLines(
-          (await this.dependencies.git.listNewCommitIdentities(newOid)) ?? '',
-        );
+    for (const { newOid, ref } of updates) {
+      if (isZeroOid(newOid)) {
+        continue;
       }
+      const log = await this.dependencies.git.listNewCommitIdentities(newOid);
+      if (log === undefined) {
+        return { code: 'identityLogFailed', ref };
+      }
+      run.commits += countLogLines(log);
     }
     return undefined;
   }
@@ -211,7 +214,7 @@ export class PreReceive {
     if (isDefiniteRejection(pushed.output)) {
       run.forward = 'rejected';
       return run.deny(
-        { code: 'upstreamRejected', upstream: run.upstream, output: pushed.output },
+        { code: 'upstreamRejected', upstream: run.upstream, output: maskSecrets(pushed.output) },
         this.dependencies.now(),
       );
     }
@@ -226,7 +229,7 @@ export class PreReceive {
       return undefined;
     }
     return run.deny(
-      { code: 'forwardUnknown', upstream: run.upstream, output: pushed.output },
+      { code: 'forwardUnknown', upstream: run.upstream, output: maskSecrets(pushed.output) },
       this.dependencies.now(),
     );
   }
@@ -314,7 +317,7 @@ function remoteLines(output: string): string {
   return output
     .split('\n')
     .filter((line) => line.startsWith('remote:'))
-    .map((line) => `${line.slice('remote:'.length).trimStart()}\n`)
+    .map((line) => `${maskSecrets(line.slice('remote:'.length).trimStart())}\n`)
     .join('');
 }
 

@@ -201,6 +201,8 @@ helper 和网关只读固定入口下已激活的那份规则，改 `~/.config/g
 2. 在你自己的终端写进 gitgator 名下（不要经 agent，令牌不进命令行历史）：`sudo -u gitgator sh -c 'umask 077; cat >> ~/.gitlab-credentials'`，粘贴一行 `https://oauth2:<令牌>@<host>` 后 Ctrl-D。
 3. config 写 `gitlab_hosts`（以及按需的 `deny_tags` / `allow_auto_merge`），`gitgator update`；`gitgator doctor` 里网关自检会核每个 host 的令牌有效、未停用、scope 恰为这两个。
 
+适用范围：GitLab 部署在 `https://<host>/` 根路径、默认 443 端口（带别的端口的 http(s) 地址按认不出拒；SSH 地址照样经网关，转推走 HTTPS）；令牌自检用的 `GET /personal_access_tokens/self` 要 GitLab 15.5 起；自动合并的 push option 在 17.11 前叫 `merge_when_pipeline_succeeds`，之后加了 `auto_merge`，两个都拒。凭据行的用户名 GitLab 不校验，示例写 `oauth2`。`deny_tags` / `allow_auto_merge` 的路径写项目路径本身，不带 `.git`、不以 `/` 结尾，否则 `update` 按格式错误拒。
+
 建 MR 走推送：`git push -o merge_request.create -o merge_request.target=<分支> -o merge_request.title=<标题> origin <分支>`，GitLab 回的 MR 链接原样显示。不防：你账号里留着带 `api` 的 GitLab 令牌或浏览器登录态时，网关只是推荐路径，agent 直接调 API 或网页操作都能越过它。
 
 ## 7. 命令

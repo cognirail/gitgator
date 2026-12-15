@@ -38,7 +38,7 @@ Not a fit if you need team-wide central policy (use GitHub Secret Protection), w
 
 ## What you get
 
-- A private key, AWS key, or GitHub / OpenAI / Anthropic / Slack / Google token anywhere in a push: the whole push is refused, on any repo.
+- A private key, AWS key, or GitHub / GitLab / OpenAI / Anthropic / Slack / Google token anywhere in a push: the whole push is refused, on any repo.
 - Your own keyword list blocked on public repos and allowed on private ones.
 - Pushes only with your configured commit identity, and only to the owners you list.
 - The same rules for you, your scripts and every agent: `--no-verify`, another hooks path or a GUI client don't get around them.
@@ -98,7 +98,7 @@ Nothing to set up front: `gitgator allow add` writes the exception to `~/.config
 
 ### Secrets are refused on any repo, private ones included
 
-Built in: private keys, AWS keys, and GitHub / OpenAI / Anthropic / Slack / Google tokens. Nothing to configure.
+Built in: private keys, AWS keys, and GitHub / GitLab / OpenAI / Anthropic / Slack / Google tokens. Nothing to configure.
 
 ![a push carrying an AWS key to a private repo is refused](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/07-secrets.gif)
 
@@ -115,12 +115,12 @@ Built in: private keys, AWS keys, and GitHub / OpenAI / Anthropic / Slack / Goog
 
 ## What it blocks
 
-| Rule                                                                        | Public repo | Private repo |
-| --------------------------------------------------------------------------- | ----------- | ------------ |
-| Secret formats: private keys, AWS, GitHub, OpenAI, Anthropic, Slack, Google | block       | block        |
-| Your keyword list (substring, or whole word with `word:`)                   | block       | allow        |
-| Commit identity (author and committer must equal your configured identity)  | enforce     | enforce      |
-| Repo owner not in your `owners` list                                        | refuse      | refuse       |
+| Rule                                                                                | Public repo | Private repo |
+| ----------------------------------------------------------------------------------- | ----------- | ------------ |
+| Secret formats: private keys, AWS, GitHub, GitLab, OpenAI, Anthropic, Slack, Google | block       | block        |
+| Your keyword list (substring, or whole word with `word:`)                           | block       | allow        |
+| Commit identity (author and committer must equal your configured identity)          | enforce     | enforce      |
+| Repo owner not in your `owners` list                                                | refuse      | refuse       |
 
 It scans everything new in the push: commit messages, file names, file contents (a Git LFS object is scanned when the gateway can read it; if it can't, the push is blocked), annotated tags and ref names. Lines already on GitHub aren't flagged again. Visibility is asked of the GitHub API on every push and never cached; only an explicit `"private": true` counts as private. The only exception mechanism is a per-repo, per-path false-positive list (`gitgator allow`).
 

@@ -28,6 +28,8 @@ void test('classifyRemote routes by host, owner and pass list', () => {
     ['https://code.corp.net/group/sub/app.git', 'gateway'],
     ['git@code.corp.net:group/app.git', 'gateway'],
     ['https://code.corp.net/solo', 'invalidGitlabPath'],
+    ['https://code.corp.net:8443/group/app', 'invalidGitlabPath'],
+    ['https://code.corp.net:443/group/app', 'gateway'],
     ['/local/path', 'unparseable'],
     ['https://u@github.com?@gitlab.example.com/haloxie/r.git', 'unparseable'],
     ['git@github.com@gitlab.example.com:haloxie/r.git', 'unparseable'],
@@ -71,9 +73,9 @@ void test('classifyRemote hands GitLab hosts to the gateway with host and projec
     kind: 'gateway',
     target: 'code.corp.net/Group/App',
   });
-  assert.deepEqual(classifyRemote('https://github.com/HaloXie/r.git', POLICY, []), {
+  assert.deepEqual(classifyRemote('https://github.com/Cognirail/r.git', POLICY, []), {
     kind: 'gateway',
-    target: 'github.com/HaloXie/r',
+    target: 'github.com/Cognirail/r',
   });
 });
 

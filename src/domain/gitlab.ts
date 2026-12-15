@@ -64,7 +64,9 @@ export function parseProjectPattern(text: string): ProjectPattern | undefined {
   const slash = lowered.indexOf('/');
   const host = lowered.slice(0, Math.max(slash, 0));
   const glob = lowered.slice(slash + 1);
-  return glob !== '' && slash > 0 && isGitlabHost(host) && !/\s/.test(glob)
+  // 项目路径不带 .git、不以 / 结尾：写成 clone 地址那样的规则永远不会命中，按格式错误拒，不静默失效
+  const isProjectForm = !glob.endsWith(GIT_SUFFIX) && !glob.endsWith('/');
+  return isProjectForm && glob !== '' && slash > 0 && isGitlabHost(host) && !/\s/.test(glob)
     ? { host, path: globToRegExp(glob) }
     : undefined;
 }

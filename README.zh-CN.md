@@ -38,7 +38,7 @@ gitGator 把检查挪到你够不着的地方：**你的账号里根本没有 Gi
 
 ## 你得到什么
 
-- 推送里出现私钥、AWS 密钥，或 GitHub / OpenAI / Anthropic / Slack / Google 令牌：整次推送被拒，不论公开还是私有仓。
+- 推送里出现私钥、AWS 密钥，或 GitHub / GitLab / OpenAI / Anthropic / Slack / Google 令牌：整次推送被拒，不论公开还是私有仓。
 - 你自己的关键字表：公开仓拦，私有仓放行。
 - 只能用你配置的提交身份、只能推你列出的 owner。
 - 对你、你的脚本、每个 agent 一视同仁：`--no-verify`、换 hooks 路径、用 GUI 客户端都绕不过去。
@@ -98,7 +98,7 @@ gitGator 把检查挪到你够不着的地方：**你的账号里根本没有 Gi
 
 ### 密钥：私有仓也拦
 
-内置规则：私钥、AWS 密钥，以及 GitHub / OpenAI / Anthropic / Slack / Google 令牌，无需配置。
+内置规则：私钥、AWS 密钥，以及 GitHub / GitLab / OpenAI / Anthropic / Slack / Google 令牌，无需配置。
 
 ![带 AWS 密钥推往私有仓被拒](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/07-secrets.gif)
 
@@ -115,12 +115,12 @@ gitGator 把检查挪到你够不着的地方：**你的账号里根本没有 Gi
 
 ## 拦什么
 
-| 规则                                                          | 公开仓 | 私有仓 |
-| ------------------------------------------------------------- | ------ | ------ |
-| 密钥格式：私钥、AWS、GitHub、OpenAI、Anthropic、Slack、Google | 拦     | 拦     |
-| 你的关键字表（子串，或用 `word:` 按整词）                     | 拦     | 放行   |
-| 提交身份（author 与 committer 必须等于配置的身份）            | 校验   | 校验   |
-| 仓的 owner 不在你的 `owners` 里                               | 拒绝   | 拒绝   |
+| 规则                                                                  | 公开仓 | 私有仓 |
+| --------------------------------------------------------------------- | ------ | ------ |
+| 密钥格式：私钥、AWS、GitHub、GitLab、OpenAI、Anthropic、Slack、Google | 拦     | 拦     |
+| 你的关键字表（子串，或用 `word:` 按整词）                             | 拦     | 放行   |
+| 提交身份（author 与 committer 必须等于配置的身份）                    | 校验   | 校验   |
+| 仓的 owner 不在你的 `owners` 里                                       | 拒绝   | 拒绝   |
 
 扫本次推送新增的全部内容：提交说明、文件名、文件内容（Git LFS 对象网关读得到就扫，读不到就拦）、附注 tag 和 ref 名。GitHub 上已有的行不重复拦。可见性每次推送都问 GitHub API，不缓存；只有明确的 `"private": true` 才算私有。唯一的例外口是按仓、按路径登记的误报清单（`gitgator allow`）。
 

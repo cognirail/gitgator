@@ -158,6 +158,9 @@ git push（host 在 gitlab_hosts，先于 pass_hosts 判）
 - **内容扫描**：复用 GitHub 的扫描（§1 的拿不准就拒同样适用）。可见性用 GitLab API `projects/:path` 的 `visibility` 判断：只有 `public` 按公开仓处理，也就是再查一遍关键字；`internal` 与 `private` 只查密钥格式；查不到就按公开处理。allow 清单的仓写 `<host>/<项目路径>`。
 - **写令牌**：放在 gitgator 家目录的 `.gitlab-credentials`（0600，credential-store 格式，一行一个 host），由你在自己的终端写入。网关对 GitLab 的 git 操作经环境变量配置 `credential.helper`：先清空、再接 `store --file=<该文件>`，令牌不进 argv，也不会写进 GitHub 那份凭据。API 请求的令牌只进 `PRIVATE-TOKEN` 请求头。`check` 对每个 host 调 `personal_access_tokens/self`，令牌必须有效、未停用、scope 恰为 `read_api` + `write_repository`。
 
+- **适用范围**：只按 `https://<host>/` 根路径、默认端口转推；http(s) 地址带了别的端口按认不出拒，不猜是哪个服务。网关对 GitLab 的 git 操作关掉 HTTP 重定向（`http.followRedirects=false`），API 请求 `redirect: 'error'`：改名后的旧路径会被重定向到新项目，规则按请求路径判，所以不跟、失败即关。令牌自检要 GitLab 15.5 起（`personal_access_tokens/self`）。
+- **回给推送者的上游输出**（成功时的 `remote:` 行、拒收与结果不明时的原文）先过一遍密钥打码；内置规则加了 GitLab PAT（`glpat-`）。
+
 **配置**（`~/.config/gitgator/config`，项目名不写进代码）：
 
 ```
