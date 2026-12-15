@@ -22,3 +22,10 @@ gitGator 是为安全而做的：GitHub（以及 `gitlab_hosts` 里的主机）�
 4. **做完再审**：另找一个审查者专找绕过路径，结论和证据写进提交说明交给维护者。
 
 拿不准算不算放宽，按放宽处理。收紧（多拦、更严）不受这一条限制。
+
+## 改动只走 worktree 分支，经 PR 合入，禁止直接推 main
+
+main 上的推送会触发 `.github/workflows/release.yml`：改了 `package.json` 就自动发 npm，发出的版本撤不回。
+
+- 改动只在 worktree 的分支上做；源码仓主工作树停在 main，不在上面改。
+- 推自己的分支，开 PR 合入 main；不推 main，也不 `git push origin <分支>:main`。
