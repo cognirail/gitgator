@@ -53,11 +53,6 @@ const KEYS = [
   'GG_GITLAB_API_BASE',
 ] as const;
 type Key = (typeof KEYS)[number];
-/** 缺了取生产值：升级时 conf 由已装的旧版 activate 写出，没有这两行；生产值只能是 https://，缺省不会把转推引到别处 */
-const DEFAULTS: Readonly<Partial<Record<Key, string>>> = {
-  GG_GITLAB_UPSTREAM_BASE: 'https://',
-  GG_GITLAB_API_BASE: 'https://',
-};
 const KEY_SET: ReadonlySet<string> = new Set(KEYS);
 
 const ABSOLUTE_PATH = /^\/[^\0\n]*$/;
@@ -105,11 +100,11 @@ export function parseGatewayConfig(text: string): GatewayConfigParse {
     }
     values.set(key, value);
   }
-  const missing = KEYS.find((key) => !values.has(key) && DEFAULTS[key] === undefined);
+  const missing = KEYS.find((key) => !values.has(key));
   if (missing !== undefined) {
     return { ok: false, issue: { code: 'missingKey', key: missing } };
   }
-  const read = (key: Key): string => values.get(key) ?? DEFAULTS[key] ?? '';
+  const read = (key: Key): string => values.get(key) ?? '';
   return {
     ok: true,
     config: {

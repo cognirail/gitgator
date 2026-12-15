@@ -92,14 +92,3 @@ void test('API 根只认 api.github.com 或本机回环端口', () => {
     assert.deepEqual(parsed, { ok: false, issue: { code: 'badValue', key: 'GG_API_BASE' } }, api);
   }
 });
-
-void test('旧版 activate 写的 conf 没有 GitLab 两行：取生产值 https://', () => {
-  const old = formatGatewayConfig(CONFIG)
-    .split('\n')
-    .filter((line) => !line.startsWith('GG_GITLAB_'))
-    .join('\n');
-  const parsed = parseGatewayConfig(old);
-  assert.ok(parsed.ok);
-  assert.equal(parsed.config.gitlabUpstreamBase, 'https://');
-  assert.equal(parsed.config.gitlabApiBase, 'https://');
-});

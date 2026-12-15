@@ -199,6 +199,7 @@ helper 和网关只读固定入口下已激活的那份规则，改 `~/.config/g
 1. 在 GitLab 建 personal access token，scope 恰为 `read_api` + `write_repository`（不要 `api`：它能直接调写 API 合并 MR）。
 2. 在你自己的终端写进 gitgator 名下（不要经 agent，令牌不进命令行历史）：`sudo -u gitgator sh -c 'umask 077; cat >> ~/.gitlab-credentials'`，粘贴一行 `https://oauth2:<令牌>@<host>` 后 Ctrl-D。
 3. config 写 `gitlab_hosts`（以及按需的 `deny_tags`），`gitgator update`；`gitgator doctor` 里网关自检会核每个 host 的令牌有效、未停用、scope 恰为这两个。
+4. 从没有 GitLab 写网关的旧版升级：先不写 `gitlab_hosts` / `deny_tags`，`gitgator update` 装上新版；激活成功后再写这两行，再 `gitgator update` 一次。旧版不认这两个键，激活时网关配置也由旧版写出，一步写全会激活失败；新版不为此留缺省值或降级分支（失败即关）。
 
 适用范围：GitLab 部署在 `https://<host>/` 根路径、默认 443 端口（带别的端口的 http(s) 地址按认不出拒；SSH 地址照样经网关，转推走 HTTPS）；令牌自检用的 `GET /personal_access_tokens/self` 要 GitLab 15.5 起；自动合并的 push option 在 17.11 前叫 `merge_when_pipeline_succeeds`，之后加了 `auto_merge`，两个都拒。凭据行的用户名 GitLab 不校验，示例写 `oauth2`。`deny_tags` 的路径写项目路径本身，不带 `.git`、不以 `/` 结尾，否则 `update` 按格式错误拒。
 
