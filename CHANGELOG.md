@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.3
+
+从 0.2.1 或 0.2.2 升级：`npm update -g gitgator` 后跑 `gitgator update`（[手册 §6.4](https://github.com/cognirail/gitgator/blob/main/docs/manual.md#64-改规则)）。装了 0.2.2 的请升级。
+
+### 修复
+
+- 撤回 0.2.2 对扫描字节转换（`src/domain/scan/byte-text.ts`）的改写，恢复用 Node 的 `Buffer`。0.2.2 的纯 JS 实现结果与原实现一致，但慢约 200 倍（50MB 推送内容多花约 1.2 秒）。推送结果与拦截判据不变。
+
 ## 0.2.2
 
 从 0.2.1 升级：`npm update -g gitgator` 后跑 `gitgator update`（[手册 §6.4](https://github.com/cognirail/gitgator/blob/main/docs/manual.md#64-改规则)）。推送结果与拦截判据不变。
