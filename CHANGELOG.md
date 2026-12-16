@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.2
+
+从 0.2.1 升级：`npm update -g gitgator` 后跑 `gitgator update`（[手册 §6.4](https://github.com/cognirail/gitgator/blob/main/docs/manual.md#64-改规则)）。推送结果与拦截判据不变。
+
+### 新增
+
+- 英文操作手册 [docs/manual.en.md](docs/manual.en.md)，章节与中文手册一一对应；README 链到中英两版。
+
+### 改动
+
+- 扫描用的字节与文本互转（`src/domain/scan/byte-text.ts`）不再依赖 Node 的 `Buffer`，改用标准的 `TextDecoder` / `String.fromCodePoint`，浏览器里也能直接运行；新增等价测试逐字节对照原实现（全部 256 个单字节、非法 UTF-8、BOM、孤立代理项、5MB 长输入）。
+- 中文手册两句提示改成与运行时实际输出一致（缓存刷新失败、不要用 root 运行）。
+
 ## 0.2.1
 
 从 0.2.0 升级：`npm update -g gitgator` 后跑 `gitgator update`（[手册 §6.4](https://github.com/cognirail/gitgator/blob/main/docs/manual.md#64-改规则)）。
