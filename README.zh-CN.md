@@ -46,6 +46,8 @@ gitGator 把检查挪到你够不着的地方：**你的账号里根本没有 Gi
 
 ## 实际效果
 
+在浏览器里直接试：[在线实验台](https://halo.xin/labs/gitgator/)在页面里模拟 Mac、git 和 GitHub，跑的是 gitGator 的真实判定，不向外发送任何内容。
+
 用真实的 helper、网关与扫描录制，GitHub 换成本机替身（`docs/demo/record.sh` 可重录）。终端输出是英文。每段都写了对应设置在哪；`gitgator install` 会逐项问一遍。
 
 ### `--no-verify` 绕不过去
@@ -157,7 +159,7 @@ gitgator install   # 第 1–3 步（语言、配置、关键字、放行 host�
 
 ## 文档
 
-运行时提示有中文和英文（配置里 `lang = zh|en`，安装第一问就问）。手册有[中文](docs/manual.md)和[英文](docs/manual.en.md)两版。
+运行时提示有中文和英文（配置里 `lang = zh|en`，安装第一问就问）。手册有[中文](docs/manual.md)和[英文](docs/manual.en.md)两版。[项目主页](https://halo.xin/projects/gitgator/)有已审定发布版的手册和更新日志。
 
 - [docs/manual.md](docs/manual.md)：安装、日常、拒绝输出、日志、规则、命令、从旧版迁移、排障
 - [docs/design.md](docs/design.md)：威胁模型、机制、设计取舍

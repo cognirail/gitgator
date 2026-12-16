@@ -46,6 +46,8 @@ Not a fit if you need team-wide central policy (use GitHub Secret Protection), w
 
 ## See it in action
 
+Try it in your browser: the [online lab](https://halo.xin/en/labs/gitgator/) runs gitGator's checks against a simulated Mac, git and GitHub inside the page; nothing is sent anywhere.
+
 Recorded with the real helper, gateway and scanner against a local stand-in for GitHub (`docs/demo/record.sh` re-records them). Each scene says where its setting lives; `gitgator install` asks for all of them once.
 
 ### `--no-verify` doesn't get around it
@@ -157,7 +159,7 @@ Changed `owners`, `identity` or another config key? Run `gitgator update`. New g
 
 ## Docs
 
-Runtime messages come in Chinese and English (`lang = zh|en` in the config, asked at the first install question). The manual is available in [English](docs/manual.en.md) and [Chinese](docs/manual.md).
+Runtime messages come in Chinese and English (`lang = zh|en` in the config, asked at the first install question). The manual is available in [English](docs/manual.en.md) and [Chinese](docs/manual.md). The [project page](https://halo.xin/en/projects/gitgator/) has the manual and changelog of the latest reviewed release.
 
 - [docs/manual.en.md](docs/manual.en.md): install, daily use, rejection messages, logs, rules, commands, migration from the old version, troubleshooting
 - [docs/design.md](docs/design.md): threat model, mechanisms, design rationale
