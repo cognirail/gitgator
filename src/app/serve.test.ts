@@ -16,6 +16,7 @@ import { NodeProcessRunner } from '../adapter/node-process-runner.ts';
 import { ProcessCacheGit } from '../adapter/process-cache-git.ts';
 import type { GatewayNotice } from '../domain/gateway-notice.ts';
 import type { ChainIssue } from '../domain/trust-chain.ts';
+import type { FetchOptions } from '../port/cache-git.ts';
 import type { GithubApi, RepositoryLookup } from '../port/github-api.ts';
 import { GIT, GitFixture } from '../testing/git-fixture.ts';
 
@@ -28,6 +29,21 @@ after(() => {
     fixture.remove();
   }
 });
+
+/** 记下拉取地址：macOS 文件系统不分大小写，地址大小写只能从这里核 */
+class RecordingCacheGit extends ProcessCacheGit {
+  readonly fetched: string[] = [];
+
+  override fetch(
+    repository: string,
+    url: string,
+    refspecs: readonly string[],
+    options: FetchOptions,
+  ): Promise<boolean> {
+    this.fetched.push(url);
+    return super.fetch(repository, url, refspecs, options);
+  }
+}
 
 class FixedGithub implements GithubApi {
   private readonly lookup: RepositoryLookup;
@@ -80,7 +96,7 @@ function newWorld(): World {
   chmodSync(path.join(library, 'hooks', 'pre-receive'), 0o755);
   mkdirSync(home);
   const upstreamRoot = path.join(root, 'upstream');
-  publish(fixture, upstreamRoot, 'halo/demo');
+  publish(fixture, upstreamRoot, 'Halo/demo');
   return {
     fixture,
     home,
@@ -102,13 +118,14 @@ interface Options {
 function serve(
   world: World,
   options: Options = {},
-): { serve: Serve; github: FixedGithub; chainCalls: () => number } {
+): { serve: Serve; github: FixedGithub; chainCalls: () => number; fetched: readonly string[] } {
   const github = new FixedGithub(
     options.lookup ?? { ok: true, isPrivate: true, parent: undefined, fullName: undefined },
   );
   let chainCalls = 0;
   const env = { ...world.fixture.env, HOME: world.home };
   const fileSystem = new NodeFileSystem();
+  const git = new RecordingCacheGit(GIT, env, new NodeProcessRunner());
   return {
     serve: new Serve({
       config: {
@@ -131,7 +148,7 @@ function serve(
       },
       inspector: new NodePathInspector(),
       fileSystem,
-      git: new ProcessCacheGit(GIT, env, new NodeProcessRunner()),
+      git,
       gitlabGit: new ProcessCacheGit(GIT, env, new NodeProcessRunner()),
       github,
       policy: new GatewayPolicy(path.join(world.library, 'policy'), fileSystem),
@@ -139,6 +156,7 @@ function serve(
     }),
     github,
     chainCalls: (): number => chainCalls,
+    fetched: git.fetched,
   };
 }
 
@@ -155,8 +173,10 @@ function cacheGit(world: World, ...args: string[]): string {
 
 void test('首次推送：建缓存仓、钉 hooksPath、HEAD 跟上游默认分支、拉到 GitHub 当前 refs', async () => {
   const world = newWorld();
-  const outcome = await serve(world).serve.run(['receive', 'github.com/Halo/demo.git']);
+  const served = serve(world);
+  const outcome = await served.serve.run(['receive', 'github.com/Halo/demo.git']);
   assert.ok(outcome.kind === 'receivePack');
+  assert.deepEqual(served.fetched, [`file://${world.upstreamRoot}/Halo/demo.git`]);
   assert.equal(outcome.repositoryPath, path.join(world.cacheRoot, 'halo/demo.git'));
   assert.deepEqual(outcome.hookEnv, { GITGATOR_SLUG: 'halo/demo', GITGATOR_NAME: 'Halo/demo' });
   assert.deepEqual(outcome.notices, []);
@@ -173,7 +193,7 @@ void test('首次推送：建缓存仓、钉 hooksPath、HEAD 跟上游默认分
 
 void test('fork 仓：上游分支进 refs/upstream/*；上游拉不到就清空并提示', async () => {
   const world = newWorld();
-  publish(world.fixture, world.upstreamRoot, 'parent/demo');
+  publish(world.fixture, world.upstreamRoot, 'Parent/demo');
   const forked = serve(world, {
     lookup: { ok: true, isPrivate: false, parent: 'Parent/demo', fullName: undefined },
   });
@@ -236,7 +256,7 @@ void test('缓存根是链接就拒', async () => {
 void test('缓存仓路径是指向别的仓的链接就拒', async () => {
   const world = newWorld();
   await serve(world).serve.run(['receive', 'github.com/Halo/demo']);
-  publish(world.fixture, world.upstreamRoot, 'halo/other');
+  publish(world.fixture, world.upstreamRoot, 'Halo/other');
   symlinkSync(
     path.join(world.cacheRoot, 'halo/demo.git'),
     path.join(world.cacheRoot, 'halo/other.git'),
@@ -255,12 +275,12 @@ void test('hooksPath 被改走就拒', async () => {
 
 void test('从 GitHub 刷新失败就拒', async () => {
   const world = newWorld();
-  publish(world.fixture, world.upstreamRoot, 'halo/fresh');
+  publish(world.fixture, world.upstreamRoot, 'Halo/fresh');
   const first = await serve(world).serve.run(['receive', 'github.com/Halo/fresh']);
   assert.equal(first.kind, 'receivePack');
   renameSync(
-    path.join(world.upstreamRoot, 'halo/fresh.git'),
-    path.join(world.upstreamRoot, 'halo/moved.git'),
+    path.join(world.upstreamRoot, 'Halo/fresh.git'),
+    path.join(world.upstreamRoot, 'Halo/moved.git'),
   );
   const notice = refusal(await serve(world).serve.run(['receive', 'github.com/Halo/fresh']));
   assert.deepEqual(notice, { code: 'refreshFailed', slug: 'halo/fresh', upstream: 'GitHub' });

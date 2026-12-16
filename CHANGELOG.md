@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.1
+
+从 0.2.0 升级：`npm update -g gitgator` 后跑 `gitgator update`（[手册 §6.4](https://github.com/cognirail/gitgator/blob/main/docs/manual.md#64-改规则)）。
+
+### 修复
+
+- 推送到仓名含大写的 GitHub 仓（如 `Owner/Repo`）时，GitHub 不再提示 `This repository moved. Please use the new location`。网关之前用全小写的地址转推和拉取，GitHub 不区分大小写照样收下，但每次都会打这条提示；现在改为按 remote 里的原大小写转推。推送结果与拦截判据不变。
+
 ## 0.2.0
 
 ### 从 0.1.x 升级：先卸载再重装

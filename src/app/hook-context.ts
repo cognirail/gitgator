@@ -91,9 +91,7 @@ export async function resolveHookContext(
     return isCache === undefined ? { code: 'cacheUnavailable' } : { code: 'wrongRepository', slug };
   }
   const name = environment.name;
-  return {
-    slug,
-    displayName: name?.toLowerCase() === slug ? name : slug,
-    upstreamUrl: `${config.upstreamBase}${slug}.git`,
-  };
+  const displayName = name?.toLowerCase() === slug ? name : slug;
+  // 转推用原大小写：GitHub 对大小写不符的路径照收，但会提示「This repository moved」
+  return { slug, displayName, upstreamUrl: `${config.upstreamBase}${displayName}.git` };
 }
