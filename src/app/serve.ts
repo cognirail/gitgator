@@ -84,8 +84,9 @@ export class Serve {
     return path.join(this.dependencies.config.library, HOOKS_DIRECTORY);
   }
 
-  private upstreamUrl(slug: string): string {
-    return `${this.dependencies.config.upstreamBase}${slug}.git`;
+  /** 用原大小写：GitHub 对大小写不符的路径照收，但会提示「This repository moved」 */
+  private upstreamUrl(repository: GithubRepository): string {
+    return `${this.dependencies.config.upstreamBase}${repository.owner}/${repository.name}.git`;
   }
 
   /** 规则文件与 pre-receive 启动器都在，启动器对网关身份可执行（git 会静默跳过不可执行的 hook） */
@@ -215,7 +216,7 @@ export class Serve {
     const { slug } = repository;
     const heads = ['+refs/heads/*:refs/heads/*', '+refs/tags/*:refs/tags/*'];
     if (
-      !(await git.fetch(repositoryPath, this.upstreamUrl(slug), heads, {
+      !(await git.fetch(repositoryPath, this.upstreamUrl(repository), heads, {
         isPruned: true,
         isTagFollowing: true,
       }))
@@ -237,7 +238,7 @@ export class Serve {
     }
     const upstreamHeads = [`+refs/heads/*:${UPSTREAM_REF_PREFIX}*`];
     const options = { isPruned: false, isTagFollowing: false };
-    if (await git.fetch(repositoryPath, this.upstreamUrl(parent.slug), upstreamHeads, options)) {
+    if (await git.fetch(repositoryPath, this.upstreamUrl(parent), upstreamHeads, options)) {
       return { notices };
     }
     if (!(await this.clearUpstream(repositoryPath))) {
@@ -255,7 +256,7 @@ export class Serve {
     const repositoryPath = await this.prepareRepository(raw, {
       root: this.cacheRoot,
       slug: repository.slug,
-      upstreamUrl: this.upstreamUrl(repository.slug),
+      upstreamUrl: this.upstreamUrl(repository),
       git: this.dependencies.git,
     });
     if (typeof repositoryPath !== 'string') {
