@@ -135,9 +135,9 @@ gitgator install   # steps 1-3 (language, config, keywords, pass hosts), then th
 
 From a source checkout instead: `git clone https://github.com/cognirail/gitgator`, then `mise exec -- node src/entry/cli/main.ts install` inside it.
 
-Run as yourself, never with `sudo`: gitGator calls `sudo -k` itself where root is needed. Each step records its progress; if it stops, run the same command again. `gitgator install --dry-run` prints every action it would take without changing anything. You do three things by hand, on purpose: issue the write token, issue the read-only tokens, and remove this machine's write access on GitHub. Details: [docs/manual.md](docs/manual.md).
+Run as yourself, never with `sudo`: gitGator calls `sudo -k` itself where root is needed. Each step records its progress; if it stops, run the same command again. `gitgator install --dry-run` prints every action it would take without changing anything. You do three things by hand, on purpose: issue the write token, issue the read-only tokens, and remove this machine's write access on GitHub. Details: [docs/manual.en.md](docs/manual.en.md).
 
-Upgrading from the old bash version: follow "从旧版迁移" in [docs/manual.md](docs/manual.md).
+Upgrading from the old bash version: follow "10. Migrating from the old version" in [docs/manual.en.md](docs/manual.en.md#10-migrating-from-the-old-version).
 
 ## Daily use
 
@@ -157,9 +157,9 @@ Changed `owners`, `identity` or another config key? Run `gitgator update`. New g
 
 ## Docs
 
-Runtime messages come in Chinese and English (`lang = zh|en` in the config, asked at the first install question). The docs are in Chinese for now.
+Runtime messages come in Chinese and English (`lang = zh|en` in the config, asked at the first install question). The manual is available in [English](docs/manual.en.md) and [Chinese](docs/manual.md).
 
-- [docs/manual.md](docs/manual.md): install, daily use, rejection messages, logs, rules, commands, migration from the old version, troubleshooting
+- [docs/manual.en.md](docs/manual.en.md): install, daily use, rejection messages, logs, rules, commands, migration from the old version, troubleshooting
 - [docs/design.md](docs/design.md): threat model, mechanisms, design rationale
 
 ## Tests
