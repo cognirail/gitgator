@@ -157,7 +157,7 @@ Changed `owners`, `identity` or another config key? Run `gitgator update`. New g
 
 ## Docs
 
-Runtime messages come in Chinese and English (`lang = zh|en` in the config, asked at the first install question). The docs are in Chinese for now.
+Runtime messages come in Chinese and English (`lang = zh|en` in the config, asked at the first install question). The manual is available in [English](docs/manual.en.md) and [Chinese](docs/manual.md).
 
 - [docs/manual.en.md](docs/manual.en.md): install, daily use, rejection messages, logs, rules, commands, migration from the old version, troubleshooting
 - [docs/design.md](docs/design.md): threat model, mechanisms, design rationale

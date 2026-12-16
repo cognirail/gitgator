@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { COMMANDS } from './entry/cli/commands.ts';
 
 const REPOSITORY = path.resolve(import.meta.dirname, '..');
-const DOCUMENTS = ['README.md', 'README.zh-CN.md', 'docs/manual.md'];
+const DOCUMENTS = ['README.md', 'README.zh-CN.md', 'docs/manual.md', 'docs/manual.en.md'];
 const FENCE = '```';
 const INLINE_CODE = /`([^`\n]+)`/g;
 /** 前面不是路径、短横或 sudo -u 的 gitgator（排除 /usr/local/libexec/gitgator、git-remote-gitgator、-u gitgator），或装好之前的 src/entry/cli/main.ts */
@@ -44,6 +44,10 @@ function codeSnippets(markdown: string): string[] {
 }
 
 function parseReference(document: string, snippet: string): Reference | undefined {
+  // `gitgator: …` 是引用的运行时提示，不是调用；英文提示里的 "Run gitgator as" 会被误认成子命令
+  if (snippet.startsWith('gitgator: ')) {
+    return undefined;
+  }
   const match = INVOCATION.exec(snippet);
   if (match === null) {
     return undefined;
@@ -79,6 +83,7 @@ void test('解析器：只认代码片段里的调用，路径与 sudo -u 不算
       'mise exec -- node src/entry/cli/main.ts install 5 --dry-run',
       FENCE,
       'prose gitgator status is not code',
+      '`gitgator: Run gitgator as your own account`',
     ].join('\n'),
   );
   const references = snippets.flatMap((snippet) => parseReference('x', snippet) ?? []);

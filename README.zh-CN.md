@@ -157,7 +157,7 @@ gitgator install   # 第 1–3 步（语言、配置、关键字、放行 host�
 
 ## 文档
 
-运行时提示有中文和英文（配置里 `lang = zh|en`，安装第一问就问）。文档暂时只有中文。
+运行时提示有中文和英文（配置里 `lang = zh|en`，安装第一问就问）。手册有[中文](docs/manual.md)和[英文](docs/manual.en.md)两版。
 
 - [docs/manual.md](docs/manual.md)：安装、日常、拒绝输出、日志、规则、命令、从旧版迁移、排障
 - [docs/design.md](docs/design.md)：威胁模型、机制、设计取舍
