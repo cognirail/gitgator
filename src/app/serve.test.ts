@@ -234,12 +234,7 @@ void test('owner 不在 owners 里就拒，不建任何目录', async () => {
 
 void test('仓标识不合格就拒', async () => {
   const world = newWorld();
-  for (const raw of [
-    'github.com/Halo/.hidden',
-    'github.com/Halo/demo/x',
-    'gitlab.com/Halo/demo',
-    'github.com/Halo/..',
-  ]) {
+  for (const raw of ['github.com/Halo/demo/x', 'gitlab.com/Halo/demo', 'github.com/Halo/']) {
     assert.equal(refusal(await serve(world).serve.run(['receive', raw])).code, 'target', raw);
   }
 });

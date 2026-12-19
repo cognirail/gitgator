@@ -17,9 +17,9 @@ export function isGithubOwner(value: string): boolean {
   return OWNER_PATTERN.test(value);
 }
 
-/** 不以 . 开头：. 与 .. 会变成路径穿越，以 . 开头的仓名 GitHub 本身也不允许 */
+/** 只核能安全进路径的字符；名字是否存在、是否合法由 GitHub 判，转推失败原样返回 */
 export function isGithubRepositoryName(value: string): boolean {
-  return REPOSITORY_NAME_PATTERN.test(value) && !value.startsWith('.');
+  return REPOSITORY_NAME_PATTERN.test(value);
 }
 
 /** 解析 owner/repo（.git 后缀只剥一次）；不合格返回 undefined */

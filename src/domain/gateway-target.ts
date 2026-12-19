@@ -28,7 +28,7 @@ export function parseGatewayTarget(raw: string, owners: readonly string[]): Targ
     : { ok: false, issue: { code: 'ownerNotAllowed', owner: repository.owner } };
 }
 
-const SLUG = /^[a-z0-9-]{1,39}\/(?!\.)[a-z0-9._-]{1,100}$/;
+const SLUG = /^[a-z0-9-]{1,39}\/[a-z0-9._-]{1,100}$/;
 
 /** serve 规范化后经环境变量传给 pre-receive 的 slug：只认小写 owner/repo */
 export function isGatewaySlug(value: string): boolean {
