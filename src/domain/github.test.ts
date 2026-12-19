@@ -10,6 +10,7 @@ void test('parseGithubRepository accepts owner/name and strips one .git suffix',
     slug: 'cognirail/gitgator',
   });
   assert.equal(parseGithubRepository('a/b.git.git')?.name, 'b.git');
+  assert.equal(parseGithubRepository('Justin-Anamnesis/.github')?.slug, 'justin-anamnesis/.github');
 });
 
 void test('parseGithubRepository rejects malformed references', () => {
@@ -20,9 +21,11 @@ void test('parseGithubRepository rejects malformed references', () => {
     '/name',
     'a/b/c',
     'own er/x',
-    'owner/..',
-    'owner/.hidden',
     'owner/.git',
+    'owner/a b',
+    'owner/.',
+    'owner/..',
+    'owner/..git',
     `${'a'.repeat(40)}/x`,
   ];
   for (const reference of rejected) {
@@ -30,10 +33,13 @@ void test('parseGithubRepository rejects malformed references', () => {
   }
 });
 
-void test('isGithubRepositoryName refuses dot-leading names that would traverse paths', () => {
-  assert.equal(isGithubRepositoryName('.'), false);
-  assert.equal(isGithubRepositoryName('..'), false);
-  assert.equal(isGithubRepositoryName('a.b'), true);
+void test('isGithubRepositoryName leaves name policy to GitHub, except the path tokens . and ..', () => {
+  for (const name of ['.github', '.dotfiles', 'a.b', '...', '..git', '.a']) {
+    assert.equal(isGithubRepositoryName(name), true, name);
+  }
+  for (const name of ['.', '..']) {
+    assert.equal(isGithubRepositoryName(name), false, name);
+  }
 });
 
 void test('isSameOwner ignores case', () => {
