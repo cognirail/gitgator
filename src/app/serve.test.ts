@@ -234,9 +234,31 @@ void test('owner 不在 owners 里就拒，不建任何目录', async () => {
 
 void test('仓标识不合格就拒', async () => {
   const world = newWorld();
-  for (const raw of ['github.com/Halo/demo/x', 'gitlab.com/Halo/demo', 'github.com/Halo/']) {
+  for (const raw of [
+    'github.com/Halo/demo/x',
+    'gitlab.com/Halo/demo',
+    'github.com/Halo/',
+    'github.com/Halo/.',
+    'github.com/Halo/..',
+    'github.com/Halo/..git',
+  ]) {
     assert.equal(refusal(await serve(world).serve.run(['receive', raw])).code, 'target', raw);
   }
+  assert.equal(await new NodePathInspector().status(path.join(world.home, 'repos')), undefined);
+});
+
+void test('点开头的仓名：照常建缓存仓', async () => {
+  const world = newWorld();
+  publish(world.fixture, world.upstreamRoot, 'Halo/.github');
+  const served = serve(world);
+  const outcome = await served.serve.run(['receive', 'github.com/Halo/.github']);
+  assert.ok(outcome.kind === 'receivePack');
+  assert.equal(outcome.repositoryPath, path.join(world.cacheRoot, 'halo/.github.git'));
+  assert.deepEqual(outcome.hookEnv, {
+    GITGATOR_SLUG: 'halo/.github',
+    GITGATOR_NAME: 'Halo/.github',
+  });
+  assert.deepEqual(outcome.notices, []);
 });
 
 void test('缓存根是链接就拒', async () => {

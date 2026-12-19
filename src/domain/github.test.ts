@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import path from 'node:path';
 import { test } from 'node:test';
 
 import { isGithubRepositoryName, isSameOwner, parseGithubRepository } from './github.ts';
@@ -11,6 +10,7 @@ void test('parseGithubRepository accepts owner/name and strips one .git suffix',
     slug: 'cognirail/gitgator',
   });
   assert.equal(parseGithubRepository('a/b.git.git')?.name, 'b.git');
+  assert.equal(parseGithubRepository('Justin-Anamnesis/.github')?.slug, 'justin-anamnesis/.github');
 });
 
 void test('parseGithubRepository rejects malformed references', () => {
@@ -23,6 +23,9 @@ void test('parseGithubRepository rejects malformed references', () => {
     'own er/x',
     'owner/.git',
     'owner/a b',
+    'owner/.',
+    'owner/..',
+    'owner/..git',
     `${'a'.repeat(40)}/x`,
   ];
   for (const reference of rejected) {
@@ -30,19 +33,12 @@ void test('parseGithubRepository rejects malformed references', () => {
   }
 });
 
-void test('isGithubRepositoryName leaves name policy to GitHub, including dot-leading names', () => {
-  for (const name of ['.github', '.dotfiles', 'a.b', '.', '..']) {
+void test('isGithubRepositoryName leaves name policy to GitHub, except the path tokens . and ..', () => {
+  for (const name of ['.github', '.dotfiles', 'a.b', '...', '..git', '.a']) {
     assert.equal(isGithubRepositoryName(name), true, name);
   }
-});
-
-void test('dot names cannot escape the cache root once .git is appended', () => {
-  const base = '/cache/github.com';
-  for (const name of ['.', '..', '.github']) {
-    const slug = parseGithubRepository(`owner/${name}`)?.slug;
-    assert.ok(slug !== undefined, name);
-    const repository = path.join(base, `${slug}.git`);
-    assert.equal(path.dirname(repository), path.join(base, 'owner'), name);
+  for (const name of ['.', '..']) {
+    assert.equal(isGithubRepositoryName(name), false, name);
   }
 });
 
