@@ -11,7 +11,8 @@ export interface Rule {
 const SECRET_PATTERNS = {
   'secret:private-key': /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
   'secret:anthropic': /sk-ant-[\w-]{20,}/,
-  'secret:openai': /sk-(?:proj-)?[A-Za-z0-9]{32,}/,
+  // 带前缀的新格式正文是 base64url（含 _ 与 -）；无前缀的旧格式只有字母数字
+  'secret:openai': /sk-(?:(?:proj|svcacct|admin)-[\w-]{32,}|[A-Za-z0-9]{32,})/,
   'secret:github': /gh[pousr]_[A-Za-z0-9]{36}|github_pat_\w{60,}/,
   'secret:gitlab': /glpat-[\w-]{20,}/,
   'secret:aws': /AKIA[0-9A-Z]{16}/,

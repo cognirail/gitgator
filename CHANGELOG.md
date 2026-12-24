@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.2.4
+
+从 0.2.x 升级：`npm update -g gitgator` 后跑 `gitgator update`（[手册 §6.4](https://github.com/cognirail/gitgator/blob/main/docs/manual.md#64-改规则)）。本版会多拦一类内容，见「修复」第一条。
+
+### 修复
+
+- OpenAI 密钥规则漏检。`sk-proj-`、`sk-svcacct-`、`sk-admin-` 开头的新格式密钥，正文是 base64url，含 `_` 与 `-`；原规则要求前缀后连续 32 个字母数字。按 gitleaks 的格式定义随机生成 2 万个样例，`sk-proj-` 只命中 36%，另两种几乎不命中。现在这三种前缀后接 32 个以上的字母、数字、`_`、`-` 就拦；无前缀的旧格式判据不变。升级后，推送里带这类密钥会被拒，公开仓和私有仓都拒。
+- 推送到 `.github` 这类以点开头的仓不再在解析阶段被拒。0.2.3 及更早的版本把所有点开头的仓名当成非法，组织的 `.github` 主页仓推不上。字面的 `.` 与 `..` 仍然拒。
+
+### 文档
+
+- 中文 README 改名为 `README-zh-CN.md`。npm 发布时把包目录里遍历到的第一个 `README.*` 当作页面正文，此前每一版在 npmjs.com 上显示的都是中文版；改名后显示英文版，与 GitHub 首页一致。
+- README 链到在线实验台与项目主页（中英文）。
+- README 新增一节，把 gitGator 和 GitHub 免费的 push protection、付费的 Secret Protection 并排对比（中英文）。
+
 ## 0.2.3
 
 从 0.2.1 或 0.2.2 升级：`npm update -g gitgator` 后跑 `gitgator update`（[手册 §6.4](https://github.com/cognirail/gitgator/blob/main/docs/manual.md#64-改规则)）。装了 0.2.2 的请升级。

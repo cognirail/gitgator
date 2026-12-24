@@ -4,7 +4,7 @@
 
 # gitGator
 
-English · [中文](README.zh-CN.md)
+English · [中文](README-zh-CN.md)
 
 [![npm version](https://img.shields.io/npm/v/gitgator?logo=npm&color=cb3837)](https://www.npmjs.com/package/gitgator)
 [![npm downloads](https://img.shields.io/npm/dm/gitgator?color=cb3837)](https://www.npmjs.com/package/gitgator)
@@ -125,6 +125,25 @@ Built in: private keys, AWS keys, and GitHub / GitLab / OpenAI / Anthropic / Sla
 | Repo owner not in your `owners` list                                                | refuse      | refuse       |
 
 It scans everything new in the push: commit messages, file names, file contents (a Git LFS object is scanned when the gateway can read it; if it can't, the push is blocked), annotated tags and ref names. Lines already on GitHub aren't flagged again. Visibility is asked of the GitHub API on every push and never cached; only an explicit `"private": true` counts as private. The only exception mechanism is a per-repo, per-path false-positive list (`gitgator allow`).
+
+## Compared with GitHub's own protection
+
+GitHub blocks secrets too, on its servers when the push arrives. gitGator checks on your Mac before anything is sent, then forwards the push, so GitHub's check still runs where it is enabled.
+
+|                                              | GitHub push protection (free)                                                                                                                       | GitHub Secret Protection (paid)            | gitGator                                                                                                                                |
+| -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Who can use it                               | public repositories                                                                                                                                 | organizations on GitHub Team or Enterprise | any account; macOS only                                                                                                                 |
+| Price                                        | free                                                                                                                                                | $19 per active committer per month         | free (MIT)                                                                                                                              |
+| Private repositories                         | no                                                                                                                                                  | yes                                        | yes                                                                                                                                     |
+| Where the check runs                         | GitHub's servers                                                                                                                                    | GitHub's servers                           | your Mac, before the push leaves                                                                                                        |
+| Vendor secret formats                        | hundreds of token types ([GitHub's list](https://docs.github.com/en/code-security/secret-scanning/introduction/supported-secret-scanning-patterns)) | more types on the same list                | private keys, AWS, GitHub, GitLab, OpenAI, Anthropic, Slack, Google                                                                     |
+| Your own terms                               | no                                                                                                                                                  | custom patterns                            | keyword list, blocked on public repos                                                                                                   |
+| Passwords with no fixed format               | no                                                                                                                                                  | AI detection                               | no                                                                                                                                      |
+| Getting past a block                         | the pusher allows it on the web                                                                                                                     | can require a reviewer's approval          | an allow entry per repo and path, confirmed with your macOS password; a hit in a commit message, file name or ref name can't be allowed |
+| Alerts for secrets already in the repository | yes                                                                                                                                                 | yes                                        | no, it only checks pushes                                                                                                               |
+| Commit identity and owner allowlist          | —                                                                                                                                                   | —                                          | enforced on every push                                                                                                                  |
+
+gitGator knows far fewer vendor formats than GitHub does. What it adds is the part GitHub leaves open: the check can't be skipped by the person or agent pushing, it covers private repositories at no cost, and it blocks your own names and wrong identities. GitHub columns checked on 2026-12-24 against [About GitHub Advanced Security](https://docs.github.com/en/get-started/learning-about-github/about-github-advanced-security) and [GitHub Security plans](https://github.com/security/plans).
 
 ## Install
 
