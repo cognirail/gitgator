@@ -4,7 +4,7 @@
 
 # gitGator
 
-English · [中文](README.zh-CN.md)
+English · [中文](README-zh-CN.md)
 
 [![npm version](https://img.shields.io/npm/v/gitgator?logo=npm&color=cb3837)](https://www.npmjs.com/package/gitgator)
 [![npm downloads](https://img.shields.io/npm/dm/gitgator?color=cb3837)](https://www.npmjs.com/package/gitgator)

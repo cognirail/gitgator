@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { COMMANDS } from './entry/cli/commands.ts';
 
 const REPOSITORY = path.resolve(import.meta.dirname, '..');
-const DOCUMENTS = ['README.md', 'README.zh-CN.md', 'docs/manual.md', 'docs/manual.en.md'];
+const DOCUMENTS = ['README.md', 'README-zh-CN.md', 'docs/manual.md', 'docs/manual.en.md'];
 const FENCE = '```';
 const INLINE_CODE = /`([^`\n]+)`/g;
 /** 前面不是路径、短横或 sudo -u 的 gitgator（排除 /usr/local/libexec/gitgator、git-remote-gitgator、-u gitgator），或装好之前的 src/entry/cli/main.ts */

@@ -1,6 +1,6 @@
 {
   "name": "gitgator",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "type": "module",
   "description": "GitHub push gateway for macOS: write credentials live only with a dedicated system user; every push is scanned before it is forwarded.",
   "license": "MIT",
@@ -18,7 +18,7 @@
     "launcher",
     "examples",
     "release.json",
-    "README.zh-CN.md"
+    "README-zh-CN.md"
   ],
   "packageManager": "pnpm@11.21.0",
   "engines": {
