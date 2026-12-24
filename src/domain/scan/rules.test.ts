@@ -19,11 +19,23 @@ function repeatTo(unit: string, length: number): string {
 const mixed = (length: number): string => repeatTo('Ab3dE6gH9j', length);
 const upper = (length: number): string => repeatTo('AB3DE6GH9J', length);
 const hex = (length: number): string => repeatTo('0a1b2c3d4e', length);
+const digits = (length: number): string => repeatTo('1234567890', length);
 /** 每 4 个字符就有一个 _ 或 -：base64url 正文 */
 const base64url = (length: number): string => repeatTo('Ab3_dE6-', length);
 const join = (...parts: readonly string[]): string => parts.join('');
 const keyHeader = (kind: string): string => join('-----BEGIN ', kind, '-----');
 const PYPI_PREFIX = join('py', 'pi-', 'AgEIcHlwaS5vcmc');
+const WORKFLOW_WEBHOOK = join(
+  'hooks.slack',
+  '.com/workflows/T',
+  upper(10),
+  '/A',
+  upper(10),
+  '/',
+  digits(18),
+  '/',
+  mixed(24),
+);
 
 interface Sample {
   readonly name: string;
@@ -66,11 +78,21 @@ const HITS: readonly Sample[] = [
     ruleId: 'secret:slack',
     value: join('hooks.slack', '.com/services/T', upper(8), '/B', upper(8), '/', mixed(24)),
   },
+  {
+    name: 'Slack workflow webhook 地址（路径比 services 长）',
+    ruleId: 'secret:slack',
+    value: WORKFLOW_WEBHOOK,
+  },
   { name: 'Google API key', ruleId: 'secret:google', value: join('AI', 'za', mixed(35)) },
   {
     name: 'Google OAuth access token',
     ruleId: 'secret:google',
     value: join('ya', '29.', base64url(60)),
+  },
+  {
+    name: 'Google 服务账号的 access token（ya29.c.，尾部用 . 补齐）',
+    ruleId: 'secret:google',
+    value: join('ya', '29.', 'c.', base64url(60), '....'),
   },
   {
     name: 'Anthropic API key',
@@ -168,6 +190,5 @@ void test('每条密钥规则至少有一个正例', () => {
 void test('maskSecrets 遮住密钥，只留前 6 个字符', () => {
   const secret = join('sk-', 'svcacct-', base64url(156));
   assert.equal(maskSecrets(`token ${secret} end`), 'token sk-svc*** end');
-  const webhook = join('hooks.slack', '.com/services/T', upper(8), '/B', upper(8), '/', mixed(24));
-  assert.equal(maskSecrets(`url https://${webhook}`), 'url https://hooks.***');
+  assert.equal(maskSecrets(`url https://${WORKFLOW_WEBHOOK} end`), 'url https://hooks.*** end');
 });

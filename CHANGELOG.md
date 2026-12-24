@@ -6,7 +6,7 @@
 
 ### 新增
 
-- 四条新的密钥规则：`secret:npm`（`npm_` 访问令牌）、`secret:pypi`（`pypi-` 上传令牌）、`secret:huggingface`（`hf_` 令牌）、`secret:stripe`（`sk_live_` 与 `rk_live_` 线上密钥；`sk_test_` 测试密钥不拦）。
+- 四条新的密钥规则：`secret:npm`（`npm_` 访问令牌）、`secret:pypi`（pypi.org 的上传令牌，`pypi-AgEI` 开头；TestPyPI 的令牌不拦）、`secret:huggingface`（`hf_` 令牌）、`secret:stripe`（`sk_live_` 与 `rk_live_` 线上密钥；`sk_test_` 测试密钥不拦）。
 - 已有规则补上此前漏掉的格式：
   - `secret:private-key`：PGP 私钥头（`PRIVATE KEY BLOCK`）。
   - `secret:aws`：`ASIA` 开头的 STS 临时凭据。
@@ -16,7 +16,7 @@
 
 ### 测试
 
-- `src/domain/scan/rules.test.ts` 改成每条密钥规则都有正例与反例；规则表里缺了某条规则，测试直接失败。
+- `src/domain/scan/rules.test.ts` 改成每条密钥规则都有正例，本版新增与改动的规则另有反例；规则表里缺了某条规则，测试直接失败。
 
 ### 文档
 

@@ -19,11 +19,12 @@ const SECRET_PATTERNS = {
   'secret:gitlab': /gl(?:pat|dt|rt)-[\w-]{20,}|glptt-[0-9a-f]{40}/,
   // AKIA 长期 key；ASIA 是 STS 临时凭据，前后加词边界，不拦以 ASIA 开头的更长大写词
   'secret:aws': /AKIA[0-9A-Z]{16}|\bASIA[0-9A-Z]{16}\b/,
-  // xox? 各类令牌、xapp 应用级令牌、incoming webhook 地址（拿到地址就能往频道发消息）
+  // xox? 各类令牌、xapp 应用级令牌、webhook 地址（拿到地址就能往频道发消息）。
+  // 地址不设长度上限：workflows 与 triggers 的路径比 services 长，截断会让 maskSecrets 漏出尾部
   'secret:slack':
-    /xox[abprs]-[A-Za-z0-9-]{10,}|xapp-\d-[A-Za-z0-9]+-\d+-[A-Za-z0-9]+|hooks\.slack\.com\/(?:services|workflows|triggers)\/[A-Za-z0-9+/]{43,56}/,
-  // AIza API key；ya29. OAuth access token
-  'secret:google': /AIza[\w-]{35}|ya29\.[\w-]{30,}/,
+    /xox[abprs]-[A-Za-z0-9-]{10,}|xapp-\d-[A-Za-z0-9]+-\d+-[A-Za-z0-9]+|hooks\.slack\.com\/(?:services|workflows|triggers)\/[A-Za-z0-9+/]{43,}/,
+  // AIza API key；ya29. OAuth access token（服务账号签发的是 ya29.c.<正文>，尾部可能用 . 补齐，所以字符集含 .）
+  'secret:google': /AIza[\w-]{35}|ya29\.[\w.-]{30,}/,
   'secret:npm': /\bnpm_[A-Za-z0-9]{36}\b/,
   // 前缀后的 AgEIcHlwaS5vcmc 是 macaroon 头的 base64，所有 PyPI 上传令牌都带
   'secret:pypi': /pypi-AgEIcHlwaS5vcmc[\w-]{50,}/,
