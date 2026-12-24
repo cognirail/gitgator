@@ -13,6 +13,7 @@
 
 - 中文 README 改名为 `README-zh-CN.md`。npm 发布时把包目录里遍历到的第一个 `README.*` 当作页面正文，此前每一版在 npmjs.com 上显示的都是中文版；改名后显示英文版，与 GitHub 首页一致。
 - README 链到在线实验台与项目主页（中英文）。
+- README 新增一节，把 gitGator 和 GitHub 免费的 push protection、付费的 Secret Protection 并排对比（中英文）。
 
 ## 0.2.3
 
