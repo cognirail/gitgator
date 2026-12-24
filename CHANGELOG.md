@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.3.0
+
+从 0.2.x 升级：`npm update -g gitgator` 后跑 `gitgator update`（[手册 §6.4](https://github.com/cognirail/gitgator/blob/main/docs/manual.md#64-改规则)）。本版只多拦、不少拦：升级后，推送里带下面这些格式会被拒，公开仓和私有仓都拒。确属误报的照抄拒绝输出里的 `gitgator allow add …`。
+
+### 新增
+
+- 四条新的密钥规则：`secret:npm`（`npm_` 访问令牌）、`secret:pypi`（`pypi-` 上传令牌）、`secret:huggingface`（`hf_` 令牌）、`secret:stripe`（`sk_live_` 与 `rk_live_` 线上密钥；`sk_test_` 测试密钥不拦）。
+- 已有规则补上此前漏掉的格式：
+  - `secret:private-key`：PGP 私钥头（`PRIVATE KEY BLOCK`）。
+  - `secret:aws`：`ASIA` 开头的 STS 临时凭据。
+  - `secret:gitlab`：`gldt-` 部署令牌、`glrt-` runner 令牌、`glptt-` 流水线触发令牌。
+  - `secret:slack`：`xapp-` 应用级令牌、`hooks.slack.com` 的 webhook 地址。
+  - `secret:google`：`ya29.` 开头的 OAuth access token。
+
+### 测试
+
+- `src/domain/scan/rules.test.ts` 改成每条密钥规则都有正例与反例；规则表里缺了某条规则，测试直接失败。
+
+### 文档
+
+- 英文手册首行的版本标记跟到本版（内容此前已与中文手册同步，标记停在 0.2.2）。
+
 ## 0.2.4
 
 从 0.2.x 升级：`npm update -g gitgator` 后跑 `gitgator update`（[手册 §6.4](https://github.com/cognirail/gitgator/blob/main/docs/manual.md#64-改规则)）。本版会多拦一类内容，见「修复」第一条。
