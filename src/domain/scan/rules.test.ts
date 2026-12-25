@@ -187,8 +187,8 @@ void test('每条密钥规则至少有一个正例', () => {
   );
 });
 
-void test('maskSecrets 遮住密钥，只留前 6 个字符', () => {
+void test('maskSecrets 把密钥换成占位符，前后文字不动', () => {
   const secret = join('sk-', 'svcacct-', base64url(156));
-  assert.equal(maskSecrets(`token ${secret} end`), 'token sk-svc*** end');
-  assert.equal(maskSecrets(`url https://${WORKFLOW_WEBHOOK} end`), 'url https://hooks.*** end');
+  assert.equal(maskSecrets(`token ${secret} end`), 'token mock_openai_masked end');
+  assert.equal(maskSecrets(`url https://${WORKFLOW_WEBHOOK} end`), 'url mock_slack_masked end');
 });
