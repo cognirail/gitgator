@@ -1,5 +1,5 @@
 // allow 清单：一行 <仓> <路径通配> <规则通配>，只放过该仓这些路径的文件内容命中。通配 ** 跨目录，* 与 ? 不跨 /。
-import { asciiLower, asciiTrim } from './byte-text.ts';
+import { asciiLower, asciiTrim } from '../gator-rules/index.ts';
 
 export interface AllowEntry {
   readonly path: RegExp;

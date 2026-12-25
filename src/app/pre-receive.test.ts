@@ -268,7 +268,7 @@ void test('私有仓里的密钥格式照样拦，命中原文打码', async () 
   );
   const notice = onlyNotice(outcome);
   assert.ok(notice.code === 'scanBlocked');
-  assert.equal(notice.verdict.hits[0]?.match, 'AKIAQQ***');
+  assert.equal(notice.verdict.hits[0]?.match, 'mock_aws_masked');
 });
 
 void test('ref 名本身是密钥时，审计里的 ref 也打码', async () => {

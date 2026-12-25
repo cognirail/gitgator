@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 
 import { formatIdentity } from './identity.ts';
 import type { UserConfig } from './config.ts';
-import { parseKeywords } from './scan/rules.ts';
+import { parseKeywords } from './gator-rules/index.ts';
 import { toByteText } from './scan/byte-text.ts';
 
 /** 暂存目录里的 node 官方下载包（进清单哈希；root 只从里面解出 bin/node） */

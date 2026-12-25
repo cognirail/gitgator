@@ -38,7 +38,7 @@ Not a fit if you need team-wide central policy (use GitHub Secret Protection), w
 
 ## What you get
 
-- A private key, AWS key, or GitHub / GitLab / OpenAI / Anthropic / Slack / Google / npm / PyPI / Hugging Face / Stripe token anywhere in a push: the whole push is refused, on any repo.
+- A secret in any of [hundreds of formats](#built-in-secret-rules) (private keys, AWS, GitHub, OpenAI, Stripe and more) anywhere in a push: the whole push is refused, on any repo.
 - Your own keyword list blocked on public repos and allowed on private ones.
 - Pushes only with your configured commit identity, and only to the owners you list.
 - The same rules for you, your scripts and every agent: `--no-verify`, another hooks path or a GUI client don't get around them.
@@ -100,7 +100,7 @@ Nothing to set up front: `gitgator allow add` writes the exception to `~/.config
 
 ### Secrets are refused on any repo, private ones included
 
-Built in: private keys, AWS keys, and GitHub / GitLab / OpenAI / Anthropic / Slack / Google / npm / PyPI / Hugging Face / Stripe tokens. Nothing to configure.
+[Built-in rules](#built-in-secret-rules), nothing to configure.
 
 ![a push carrying an AWS key to a private repo is refused](https://raw.githubusercontent.com/cognirail/gitgator/main/docs/assets/demo/07-secrets.gif)
 
@@ -117,14 +117,23 @@ Built in: private keys, AWS keys, and GitHub / GitLab / OpenAI / Anthropic / Sla
 
 ## What it blocks
 
-| Rule                                                                                                                 | Public repo | Private repo |
-| -------------------------------------------------------------------------------------------------------------------- | ----------- | ------------ |
-| Secret formats: private keys, AWS, GitHub, GitLab, OpenAI, Anthropic, Slack, Google, npm, PyPI, Hugging Face, Stripe | block       | block        |
-| Your keyword list (substring, or whole word with `word:`)                                                            | block       | allow        |
-| Commit identity (author and committer must equal your configured identity)                                           | enforce     | enforce      |
-| Repo owner not in your `owners` list                                                                                 | refuse      | refuse       |
+| Rule                                                                       | Public repo | Private repo |
+| -------------------------------------------------------------------------- | ----------- | ------------ |
+| Secret formats (see "Built-in secret rules" below)                         | block       | block        |
+| Your keyword list (substring, or whole word with `word:`)                  | block       | allow        |
+| Commit identity (author and committer must equal your configured identity) | enforce     | enforce      |
+| Repo owner not in your `owners` list                                       | refuse      | refuse       |
 
 It scans everything new in the push: commit messages, file names, file contents (a Git LFS object is scanned when the gateway can read it; if it can't, the push is blocked), annotated tags and ref names. Lines already on GitHub aren't flagged again. Visibility is asked of the GitHub API on every push and never cached; only an explicit `"private": true` counts as private. The only exception mechanism is a per-repo, per-path false-positive list (`gitgator allow`).
+
+### Built-in secret rules
+
+Two sets, both checked on your Mac; no key is ever sent anywhere to see whether it is live:
+
+- gitGator's own rules: private keys, AWS, GitHub, GitLab, OpenAI, Anthropic, Slack, Google, npm, PyPI, Hugging Face, Stripe.
+- Rules from [betterleaks](https://github.com/betterleaks/betterleaks) (MIT), only the ones it marks as high confidence, without its online validation. Full list: [betterleaks-rules.ts](src/domain/gator-rules/betterleaks-rules.ts); license text: [LICENSE-betterleaks](src/domain/gator-rules/LICENSE-betterleaks).
+
+Rejections and logs never show the secret itself, only a placeholder such as `mock_aws_masked`.
 
 ## Compared with GitHub's own protection
 
@@ -136,14 +145,14 @@ GitHub blocks secrets too, on its servers when the push arrives. gitGator checks
 | Price                                        | free                                                                                                                                                | $19 per active committer per month         | free (MIT)                                                                                                                              |
 | Private repositories                         | no                                                                                                                                                  | yes                                        | yes                                                                                                                                     |
 | Where the check runs                         | GitHub's servers                                                                                                                                    | GitHub's servers                           | your Mac, before the push leaves                                                                                                        |
-| Vendor secret formats                        | hundreds of token types ([GitHub's list](https://docs.github.com/en/code-security/secret-scanning/introduction/supported-secret-scanning-patterns)) | more types on the same list                | private keys, AWS, GitHub, GitLab, OpenAI, Anthropic, Slack, Google, npm, PyPI, Hugging Face, Stripe                                    |
+| Vendor secret formats                        | hundreds of token types ([GitHub's list](https://docs.github.com/en/code-security/secret-scanning/introduction/supported-secret-scanning-patterns)) | more types on the same list                | hundreds of formats ([built-in secret rules](#built-in-secret-rules))                                                                   |
 | Your own terms                               | no                                                                                                                                                  | custom patterns                            | keyword list, blocked on public repos                                                                                                   |
 | Passwords with no fixed format               | no                                                                                                                                                  | AI detection                               | no                                                                                                                                      |
 | Getting past a block                         | the pusher allows it on the web                                                                                                                     | can require a reviewer's approval          | an allow entry per repo and path, confirmed with your macOS password; a hit in a commit message, file name or ref name can't be allowed |
 | Alerts for secrets already in the repository | yes                                                                                                                                                 | yes                                        | no, it only checks pushes                                                                                                               |
 | Commit identity and owner allowlist          | —                                                                                                                                                   | —                                          | enforced on every push                                                                                                                  |
 
-gitGator knows far fewer vendor formats than GitHub does. What it adds is the part GitHub leaves open: the check can't be skipped by the person or agent pushing, it covers private repositories at no cost, and it blocks your own names and wrong identities. GitHub columns checked on 2026-12-24 against [About GitHub Advanced Security](https://docs.github.com/en/get-started/learning-about-github/about-github-advanced-security) and [GitHub Security plans](https://github.com/security/plans).
+The two format lists are not the same: gitGator may not know a format that GitHub blocks. What gitGator adds is the part GitHub leaves open: the check can't be skipped by the person or agent pushing, it covers private repositories at no cost, and it blocks your own names and wrong identities. GitHub columns checked on 2026-12-24 against [About GitHub Advanced Security](https://docs.github.com/en/get-started/learning-about-github/about-github-advanced-security) and [GitHub Security plans](https://github.com/security/plans).
 
 ## Install
 
@@ -192,4 +201,4 @@ mise exec -- pnpm check   # typecheck, build, lint, format, all tests; no sudo, 
 
 ## License
 
-MIT
+MIT. The rules in `src/domain/gator-rules/betterleaks-rules.ts` come from betterleaks and are used under its MIT license.

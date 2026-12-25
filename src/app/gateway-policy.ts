@@ -4,9 +4,10 @@ import path from 'node:path';
 import { LANGUAGES, type Language } from '../domain/config.ts';
 import { parseProjectPattern, type GitlabRules, type ProjectPattern } from '../domain/gitlab.ts';
 import type { GatewayNotice } from '../domain/gateway-notice.ts';
+import { parseKeywords } from '../domain/gator-rules/index.ts';
 import { parseAllowList, type AllowEntry } from '../domain/scan/allow-list.ts';
 import { toByteText } from '../domain/scan/byte-text.ts';
-import { parseKeywords, type Rule } from '../domain/scan/rules.ts';
+import type { Rule } from '../domain/scan/rules.ts';
 import type { FileSystem } from '../port/file-system.ts';
 
 /** 网关推送入口要求必须在的规则文件 */

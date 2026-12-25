@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.4.0
+
+从 0.3.x 升级：`npm update -g gitgator` 后跑 `gitgator update`（[手册 §6.4](https://github.com/cognirail/gitgator/blob/main/docs/manual.md#64-改规则)）。本版只多拦、不少拦：原有规则的判据没变，新增的规则命中同样会拒，公开仓和私有仓都拒。确属误报的照抄拒绝输出里的 `gitgator allow add …`；`allow` 里已有的条目继续有效。
+
+### 新增
+
+- 密钥规则加入 [betterleaks](https://github.com/betterleaks/betterleaks) 里标为高置信度的几百条，例如 Azure 存储密钥、带密码的 MongoDB 连接串、JWT、写在 `curl` 命令里的认证头和密码、DigitalOcean、Grafana。完整清单见 [betterleaks-rules.ts](https://github.com/cognirail/gitgator/blob/main/src/domain/gator-rules/betterleaks-rules.ts)。按其 MIT 许可使用，许可原文随包附带；它的联网校验没有带进来，判断全在本机做。
+- 密钥检测的代码改由独立的 gator-rules 仓维护，这里放一份副本（`src/domain/gator-rules/`）。副本被手改，测试会失败。
+
+### 变更
+
+- 拒绝信息和日志里的密钥不再露出前 6 个字符，改成占位符，例如 `AKIAFA***` 变成 `mock_aws_masked`。
+- 一批内容（约 1 MB，单独一行更长时按整行算）5 秒内查不完就拒推，不放过没查完的内容。实测一个 125 MB 的文件约 3 秒查完。
+
 ## 0.3.0
 
 从 0.2.x 升级：`npm update -g gitgator` 后跑 `gitgator update`（[手册 §6.4](https://github.com/cognirail/gitgator/blob/main/docs/manual.md#64-改规则)）。本版只多拦、不少拦：升级后，推送里带下面这些格式会被拒，公开仓和私有仓都拒。确属误报的照抄拒绝输出里的 `gitgator allow add …`。

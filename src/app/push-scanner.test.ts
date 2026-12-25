@@ -6,7 +6,8 @@ import { GitObjectSource } from '../adapter/git-object-source.ts';
 import { NodeFileSystem } from '../adapter/node-file-system.ts';
 import { NodeProcessRunner } from '../adapter/node-process-runner.ts';
 import { parseAllowList } from '../domain/scan/allow-list.ts';
-import { parseKeywords, selectRules } from '../domain/scan/rules.ts';
+import { parseKeywords } from '../domain/gator-rules/index.ts';
+import { selectRules } from '../domain/scan/rules.ts';
 import type { RefUpdate } from '../domain/receive.ts';
 import { GIT, GitFixture } from '../testing/git-fixture.ts';
 
