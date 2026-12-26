@@ -75,6 +75,12 @@ class Stop extends Error {
   }
 }
 
+/** 第 5 步空 stdin 跑出的拒绝：还没登记写令牌，要一枚 */
+export function isTokenRequired(line: AdminLine): boolean {
+  const issue = line.issue as { readonly code?: unknown } | undefined;
+  return line.kind === 'refused' && issue?.code === 'tokenRequired';
+}
+
 function stepSource(step: InstallStep): AdminSource {
   return `install${step}`;
 }
@@ -147,8 +153,7 @@ export class InstallFlow {
     const { prompter, desktop, say } = this.dependencies;
     await this.confirmPlan(5);
     const first = await this.root(5, [], '');
-    const issue = first.issue as { readonly code?: unknown } | undefined;
-    if (first.kind !== 'refused' || issue?.code !== 'tokenRequired') {
+    if (!isTokenRequired(first)) {
       if (first.kind === 'refused') {
         throw new Stop(5, this.dependencies.describe('install5', first));
       }

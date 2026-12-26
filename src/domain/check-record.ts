@@ -23,6 +23,7 @@ export const PLAIN_CHECK_KEYS = [
   'gatewaySelfCheck',
   'legacyInstall',
   'legacySnapshots',
+  'installSteps',
   'probeDeny',
   'gatewayLog',
 ] as const;

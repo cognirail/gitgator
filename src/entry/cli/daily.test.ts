@@ -67,6 +67,12 @@ function unused(): Promise<never> {
   return Promise.reject(new Error('not scripted'));
 }
 
+/** 第 5 步：没登记过写令牌时，空 stdin 回 tokenRequired，带令牌才过 */
+const STEP_FIVE_UNREGISTERED: RootReply = ({ stdin = '' }) =>
+  stdin.trim() === ''
+    ? { exitCode: 1, line: { kind: 'refused', issue: { code: 'tokenRequired' } } }
+    : done();
+
 function done(): { readonly exitCode: number; readonly line: AdminLine } {
   return { exitCode: 0, line: { kind: 'done' } };
 }
@@ -387,7 +393,7 @@ void test('doctor --fix：按 install7 → install5 → readToken 逐项确认�
     ],
     replies: new Map([
       ['install-step-seven.ts', done],
-      ['install-step-five.ts', done],
+      ['install-step-five.ts', STEP_FIVE_UNREGISTERED],
     ]),
     ports: {
       doctor: () => Promise.resolve(reports.shift() ?? healthy),
@@ -407,6 +413,7 @@ void test('doctor --fix：按 install7 → install5 → readToken 逐项确认�
     [
       ['install-step-seven.ts', true],
       ['install-step-five.ts', false],
+      ['install-step-five.ts', false],
     ],
   );
   assertSecretOnlyOnStdin(w.rootRunner, writeToken);
@@ -416,6 +423,33 @@ void test('doctor --fix：按 install7 → install5 → readToken 逐项确认�
     /^✗ The read-only token for halo failed the recheck: expired\. Next: gitgator read-token\n✓ All checks passed \(1 push destinations checked\)\n$/u,
   );
   w.prompter.assertDone();
+});
+
+void test('doctor --fix 第 5 步：已登记就不要令牌；没登记又没给，照报要令牌', async () => {
+  const report: DoctorReport = { findings: [], fixes: ['install5'], remoteCount: 1 };
+  const ports: Partial<DailyPorts> = { doctor: () => Promise.resolve(report) };
+  const registered = world({
+    answers: [{ kind: 'confirm', value: true }],
+    replies: new Map([['install-step-five.ts', done]]),
+    ports,
+  });
+  await runDoctor(registered.context, registered.ports, ['--fix']);
+  assert.deepEqual(registered.desktop.opened, []);
+  assert.equal(registered.rootRunner.requests.length, 1);
+  registered.prompter.assertDone();
+
+  const abandoned = world({
+    answers: [
+      { kind: 'confirm', value: true },
+      { kind: 'password', value: undefined },
+    ],
+    replies: new Map([['install-step-five.ts', STEP_FIVE_UNREGISTERED]]),
+    ports,
+  });
+  await runDoctor(abandoned.context, abandoned.ports, ['--fix']);
+  assert.equal(abandoned.rootRunner.requests.length, 1);
+  assert.match(abandoned.prompter.transcript.join('\n'), /first write PAT registration/u);
+  abandoned.prompter.assertDone();
 });
 
 void test('read-token：用例拒绝时原样输出拒因', async () => {

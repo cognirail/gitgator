@@ -208,6 +208,7 @@ const DOCTOR = {
   gatewayCheck: { output: 'chain broken' },
   legacyInstall: { entry: '/usr/local/libexec/gitgator' },
   legacySnapshots: { path: '~/.local/state/gitgator' },
+  installStep: { step: '7' },
   pushRoute: {},
   helperLink: {
     link: '/usr/local/bin/git-credential-gitgator',
@@ -459,7 +460,6 @@ const CLI_MESSAGES = {
   saved: { key: 'saved', file: '~/.config/gitgator/keywords', entry: 'kw:acme' },
   inactiveEntries: { key: 'inactiveEntries' },
   askWriteToken: { key: 'askWriteToken' },
-  askWriteTokenOrKeep: { key: 'askWriteTokenOrKeep' },
   askReadToken: { key: 'askReadToken', owner: 'halo' },
   revokeWriteTokenFirst: { key: 'revokeWriteTokenFirst' },
   confirmUninstall: { key: 'confirmUninstall' },

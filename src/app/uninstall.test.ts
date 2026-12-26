@@ -30,7 +30,12 @@ import { GIT } from '../testing/git-fixture.ts';
 import { MemoryAccountDirectory } from '../testing/memory-account-directory.ts';
 
 import { UserShell } from './canary-user.ts';
-import { Uninstall, type UninstallDependencies, type UninstallPaths } from './uninstall.ts';
+import {
+  Uninstall,
+  type UninstallDependencies,
+  type UninstallPaths,
+  type WriteTokenState,
+} from './uninstall.ts';
 
 const roots: string[] = [];
 const GATEWAY_UID = 450;
@@ -332,21 +337,31 @@ void test('旧版 add 的仓快照不移植：有快照就整个状态目录留�
   assert.ok(existsSync(path.join(w.paths.layout.state, 'stage7')));
 });
 
-void test('写令牌没撤销：记失败，留下令牌文件、账号与家目录，其余照删', async () => {
+void test('写令牌没核到已撤销（还能用、核对出错）：只报这一项，什么都不删；撤销后重跑能删完', async () => {
   const w = await world();
-  const rows = await w.uninstall({ checkWriteTokens: () => Promise.resolve('live') }).run();
-  const result = actions(rows);
-  assert.ok(hasFailure(rows));
-  assert.equal(result.writeToken, 'fail:notRevoked');
-  assert.equal(result['gatewayHome:.gh-auth-header'], 'keep:writeTokenNotRevoked');
-  assert.equal(result['gatewayHome:.git-credentials'], 'delete:own');
-  assert.equal(result.gatewayAccount, 'keep:writeTokenNotRevoked');
-  assert.ok(existsSync(path.join(w.paths.gatewayHome, '.gh-auth-header')));
-  assert.equal(existsSync(path.join(w.paths.gatewayHome, '.git-credentials')), false);
-  assert.equal(existsSync(w.paths.sudoersFile), false);
+  const unconfirmed: [UninstallDependencies['checkWriteTokens'], string][] = [
+    [(): Promise<WriteTokenState> => Promise.resolve('live'), 'fail:notRevoked'],
+    [(): Promise<WriteTokenState> => Promise.reject(new Error('EIO')), 'fail:EIO'],
+  ];
+  for (const [checkWriteTokens, expected] of unconfirmed) {
+    const rows = await w.uninstall({ checkWriteTokens, isPurge: true }).run();
+    assert.deepEqual(actions(rows), { writeToken: expected });
+    assert.equal(readFileSync(w.paths.gitconfig, 'utf8'), `${USER_SECTION}${ROUTES}`);
+    assert.deepEqual(w.keychain.calls, []);
+    for (const kept of [
+      w.paths.layout.entry,
+      w.paths.sudoersFile,
+      path.join(w.paths.gatewayHome, '.git-credentials'),
+      w.paths.userConfigDirectory,
+    ]) {
+      assert.ok(existsSync(kept), kept);
+    }
+  }
+  assert.equal(hasFailure(await w.uninstall().run()), false);
+  assert.equal(existsSync(w.paths.layout.entry), false);
 });
 
-void test('某项失败接着做：删账号失败记 fail、家目录跟着留下，后面的 purge 照常判', async () => {
+void test('某项失败接着做，但留下重跑要用的链接、固定入口与版本目录；修好后重跑能删完', async () => {
   const w = await world();
   w.removal.isBroken = true;
   const rows = await w.uninstall({ isPurge: true }).run();
@@ -354,8 +369,25 @@ void test('某项失败接着做：删账号失败记 fail、家目录跟着留�
   assert.equal(result.gatewayAccount, 'fail:dscl failed');
   assert.equal(result.gatewayHomeDirectory, 'keep:accountNotDeleted');
   assert.ok(existsSync(w.paths.gatewayHome));
+  assert.equal(result.sudoers, 'delete:own');
   assert.equal(result.userConfig, 'delete:purge');
+  for (const id of ['link:gitgator', 'entry', `release:${RELEASE}`, 'releases']) {
+    assert.equal(result[id], 'keep:neededForRerun', id);
+  }
+  // 经 PATH 链接 → 固定入口 → 版本目录还走得通
+  assert.ok(w.paths.layout.links.every((link) => existsSync(link)));
   assert.ok(hasFailure(rows));
+
+  w.removal.isBroken = false;
+  assert.equal(hasFailure(await w.uninstall({ isPurge: true }).run()), false);
+  for (const gone of [
+    ...w.paths.layout.links,
+    w.paths.layout.entry,
+    w.paths.layout.releases,
+    w.paths.gatewayHome,
+  ]) {
+    assert.equal(existsSync(gone), false, gone);
+  }
 });
 
 void test('安装前没有 gitconfig：删完改写只剩空白就删掉 gitconfig 与 .absent 标记', async () => {
