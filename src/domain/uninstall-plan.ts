@@ -6,7 +6,7 @@ export type UninstallAction =
   | 'delete'
   /** 恢复成本工具改动前的值 */
   | 'restore'
-  /** 是本工具的但按规则留下（如写令牌未确认撤销） */
+  /** 是本工具的但按规则留下（如前面有失败，重跑还要用） */
   | 'keep'
   /** 不存在或不是本工具的，不碰 */
   | 'skip'
@@ -53,9 +53,6 @@ export const GATEWAY_HOME_ENTRIES = [
   'repos',
   '.gitconfig',
 ] as const;
-
-/** 写令牌没确认撤销时留下的条目：留着它才能再去撤销 */
-export const WRITE_TOKEN_ENTRIES: readonly string[] = ['.gh-auth-header', 'pending-revoke'];
 
 /** 目录里只有这些名字（日志轮转出来的 push.jsonl、push.jsonl.1 …）才整个删 */
 export function isOnlyLogFiles(names: readonly string[], base: string): boolean {

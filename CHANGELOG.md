@@ -1,5 +1,13 @@
 # Changelog
 
+## 未发布
+
+### 修复
+
+- `gitgator uninstall`：写令牌没核到已撤销时停在第一项，什么都不删。此前会接着删掉固定入口，令牌撤销后没法重跑。其他项失败时留下 PATH 链接、固定入口与版本目录，修好后可以直接重跑。
+- `gitgator doctor --fix` 跑第 5 步时，只在还没登记写令牌时才要你粘贴。此前已登记也会问，粘贴的新令牌不会被使用，也没有提示。
+- `gitgator doctor` 会报安装第 4–7 步里第一个没做的步，退出 1。此前第 6、7 步没做时跳过相关检查，仍报「全部通过」。
+
 ## 0.4.0
 
 从 0.3.x 升级：`npm update -g gitgator` 后跑 `gitgator update`（[手册 §6.4](https://github.com/cognirail/gitgator/blob/main/docs/manual.md#64-改规则)）。本版只多拦、不少拦：原有规则的判据没变，新增的规则命中同样会拒，公开仓和私有仓都拒。确属误报的照抄拒绝输出里的 `gitgator allow add …`；`allow` 里已有的条目继续有效。

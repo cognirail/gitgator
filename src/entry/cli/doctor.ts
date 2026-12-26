@@ -1,6 +1,6 @@
 // gitgator doctor [--fix]：全量检测（用例在本进程跑）→ CheckRow[] → 渲染；有失败退出 1。
 // --fix 按固定顺序（install7 → install5 → readToken）逐项确认后执行：前两项经 sudo 跑 root 入口，readToken 在本进程；修完重跑一遍。
-import { WRITE_TOKEN_PAGE } from '../../app/install-flow.ts';
+import { isTokenRequired, WRITE_TOKEN_PAGE } from '../../app/install-flow.ts';
 import type { CheckRow } from '../../domain/check-row.ts';
 import type { UserConfig } from '../../domain/config.ts';
 import { orderFixes, type DoctorFix, type DoctorReport } from '../../domain/doctor-check.ts';
@@ -56,21 +56,25 @@ async function applyFix(
       );
     }
     case 'install5': {
-      const token = await askSecret(
-        context,
-        WRITE_TOKEN_PAGE,
-        adminCatalog(context).cliMessage({ key: 'askWriteTokenOrKeep' }),
-      );
-      return renderLine(
-        context,
-        'install5',
-        await context.rootRunner.run({
-          entry: 'install-step-five.ts',
-          args: [context.user],
-          stdin: `${token ?? ''}\n`,
-          isFreshPassword: !isPasswordCached,
-        }),
-      );
+      // 已登记就不要令牌（给了也不会用）：先空 stdin 跑，root 说要才问
+      const request = { entry: 'install-step-five.ts', args: [context.user] };
+      let result = await context.rootRunner.run({
+        ...request,
+        stdin: '',
+        isFreshPassword: !isPasswordCached,
+      });
+      if (isTokenRequired(result.line)) {
+        const message = adminCatalog(context).cliMessage({ key: 'askWriteToken' });
+        const token = await askSecret(context, WRITE_TOKEN_PAGE, message);
+        if (token !== undefined) {
+          result = await context.rootRunner.run({
+            ...request,
+            stdin: `${token}\n`,
+            isFreshPassword: false,
+          });
+        }
+      }
+      return renderLine(context, 'install5', result);
     }
     case 'readToken': {
       return renderReadToken(context, await runReadTokenSetup(context, ports, config));

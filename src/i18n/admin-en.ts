@@ -229,6 +229,7 @@ const PLAIN_SUBJECTS: Readonly<Record<PlainCheckKey, string>> = {
   helperLinks: 'command links on PATH are ready',
   pushRoute: 'global pushInsteadOf has all four entries (read back)',
   gatewaySelfCheck: 'gateway self-check',
+  installSteps: 'install steps 4–7 are all done',
   legacyInstall: 'fixed entry is not a legacy install',
   legacySnapshots: 'no repositories added by the legacy add',
   probeDeny: 'deny probe: direct writes to GitHub are refused',
@@ -278,7 +279,7 @@ const UNINSTALL_REASONS: Readonly<Record<string, string>> = {
   readRouteSnapshots: 'record of the three pull keys, removed after restoring',
   dryRun:
     'dry-run does not revoke; a real run asks you to delete it on the web, then checks each for 401',
-  notRevoked: `the write PAT is still valid or could not be checked: delete the PAT named gitgator at ${TOKENS_PAGE}, then rerun gitgator uninstall`,
+  notRevoked: `the write PAT is still valid or could not be checked, nothing was removed: delete the PAT named gitgator at ${TOKENS_PAGE}, then rerun gitgator uninstall`,
   none: 'no auth header for it on this machine, nothing to check: confirm on the web that the PAT named gitgator is deleted',
   revoked: 'revoked on GitHub (401)',
   createdByInstall: "the file did not exist before install and is empty without gitGator's keys",
@@ -289,7 +290,7 @@ const UNINSTALL_REASONS: Readonly<Record<string, string>> = {
   matchesGitconfig: 'matches the restored gitconfig',
   gitconfigChanged:
     'differs from the restored gitconfig (you changed it after install); kept for comparison',
-  writeTokenNotRevoked: 'revoking the write PAT did not reach 401; kept so a rerun can check again',
+  neededForRerun: 'an item failed; kept so gitgator uninstall can be rerun',
   legacyLayout: 'legacy install directory',
   legacySnapshots:
     'legacy add snapshots remain; the whole state directory is left for the legacy uninstall',
@@ -960,6 +961,13 @@ export const ADMIN_EN: AdminTexts = {
           "restore each repo's origin with the legacy uninstall, then gitgator install",
         );
       }
+      case 'installStep': {
+        const step = detail(finding, 'step');
+        return next(
+          `Install step ${step} is not done yet; the install is incomplete`,
+          `gitgator install ${step}`,
+        );
+      }
       case 'pushRoute': {
         return next(
           'The global pushInsteadOf is incomplete: pushes to other hosts no longer go through gitGator',
@@ -1444,9 +1452,6 @@ export const ADMIN_EN: AdminTexts = {
       }
       case 'askWriteToken': {
         return 'New write PAT (paste, then Enter; not echoed)';
-      }
-      case 'askWriteTokenOrKeep': {
-        return 'Write PAT (paste, then Enter; not echoed; empty keeps the registered one)';
       }
       case 'askReadToken': {
         return `Read-only token for ${message.owner} (paste, then Enter; not echoed)`;

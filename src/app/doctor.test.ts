@@ -29,6 +29,7 @@ import {
   type DoctorDependencies,
   type ReadGateResult,
 } from './doctor.ts';
+import { INSTALL_STEPS } from './install-flow.ts';
 
 const roots: string[] = [];
 const IDENTITY = 'Halo <halo@example.com>';
@@ -76,8 +77,9 @@ function world(overrides: Partial<DoctorDependencies> = {}): World {
     mkdirSync(directory, { recursive: true });
   }
   symlinkSync(release, entry);
-  writeFileSync(path.join(state, 'stage6'), 'x\n');
-  writeFileSync(path.join(state, 'stage7'), 'x\n');
+  for (const step of INSTALL_STEPS) {
+    writeFileSync(path.join(state, `stage${String(step)}`), 'x\n');
+  }
   writeFileSync(
     path.join(entry, 'git-remote-gitgator'),
     "#!/bin/sh\nprintf 'gateway\\tgithub.com\\n'\n",
@@ -160,6 +162,7 @@ void test('全部正常：没有发现，数到一条推送目的地', async () 
     'ok gatewaySelfCheck',
     'ok legacySnapshots',
     'ok legacyInstall',
+    'ok installSteps',
     'ok pushRoute',
     'ok helperLinks',
     'ok readRoute',
@@ -231,7 +234,7 @@ void test('修复项去重并按 install7 → install5 → readToken 排；快�
   assert.deepEqual(report.fixes, ['install7', 'install5', 'readToken']);
 });
 
-void test('第 7 步没做完：不查改写、helper、推送目的地与日志', async () => {
+void test('第 7 步没做完：报这一步，不查改写、helper、推送目的地与日志', async () => {
   const w = world();
   rmSync(path.join(w.dependencies.paths.state, 'stage7'));
   writeFileSync(path.join(w.home, '.gitconfig'), '');
@@ -239,11 +242,26 @@ void test('第 7 步没做完：不查改写、helper、推送目的地与日志
     rmSync(link);
   }
   const report = await new Doctor(w.dependencies).run();
-  assert.deepEqual(report, { findings: [], fixes: [], remoteCount: undefined });
+  assert.deepEqual(report, {
+    findings: [{ id: 'installStep', severity: 'fail', detail: { step: '7' } }],
+    fixes: [],
+    remoteCount: undefined,
+  });
   const keys = w.checkLog.records.map((entry) => entry.key);
   for (const skipped of ['pushRoute', 'helperLinks', 'remoteRoutes', 'scanRoot', 'gatewayLog']) {
     assert.equal(keys.includes(skipped as (typeof keys)[number]), false, skipped);
   }
+});
+
+void test('缺几步只报第一个没做的步', async () => {
+  const w = world();
+  for (const step of [5, 6, 7]) {
+    rmSync(path.join(w.dependencies.paths.state, `stage${String(step)}`));
+  }
+  const report = await new Doctor(w.dependencies).run();
+  assert.deepEqual(report.findings, [
+    { id: 'installStep', severity: 'fail', detail: { step: '5' } },
+  ]);
 });
 
 void test('PATH 链接逐个查：缺的给 install7，指别处或普通文件的不给自动修复', async () => {

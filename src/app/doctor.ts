@@ -24,6 +24,7 @@ import type { PathInspector } from '../port/path-inspector.ts';
 import type { ProcessRunner, RunResult } from '../port/process-runner.ts';
 import type { UserGitConfig } from '../port/user-git-config.ts';
 import { Checks } from './checks.ts';
+import { INSTALL_STEPS } from './install-flow.ts';
 import { isLinkOwn, isPushRouteConfigured } from './install-step-seven.ts';
 
 const TIMEOUT_MS = 60_000;
@@ -153,6 +154,16 @@ export class Doctor {
       path.join(this.dependencies.paths.state, `stage${String(stage)}`),
     );
     return status?.kind === 'file';
+  }
+
+  /** 只报第一个没做的步：后面的必须按顺序做，依赖它们的检查也会跳过 */
+  private async checkInstallSteps(findings: Findings): Promise<void> {
+    for (const step of INSTALL_STEPS) {
+      if (!(await this.isStageDone(step))) {
+        findings.fail('installStep', { step: String(step) });
+        return;
+      }
+    }
   }
 
   /** 旧版 local_repos：scan_root 下 5 层内的 .git；没权限的目录不算错，其余错误原样报 */
@@ -403,6 +414,7 @@ export class Doctor {
       }
       return isLegacy;
     });
+    await this.section(findings, { key: 'installSteps' }, () => this.checkInstallSteps(findings));
     const isSevenDone = await this.isStageDone(7);
     if (isSevenDone) {
       await this.section(findings, { key: 'pushRoute' }, async () => {

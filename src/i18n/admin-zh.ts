@@ -225,6 +225,7 @@ const PLAIN_SUBJECTS: Readonly<Record<PlainCheckKey, string>> = {
   helperLinks: 'PATH 上的命令链接就绪',
   pushRoute: '全局 pushInsteadOf 四条齐全（读回核对）',
   gatewaySelfCheck: '网关自检',
+  installSteps: '安装第 4–7 步都做完',
   legacyInstall: '固定入口不是旧版安装',
   legacySnapshots: '没有旧版 add 接入的仓',
   probeDeny: 'deny 探测：直连 GitHub 的写被拒',
@@ -270,7 +271,7 @@ const UNINSTALL_REASONS: Readonly<Record<string, string>> = {
   readRouteKept: '有键安装后你改过、没还原：快照留着自己对照',
   readRouteSnapshots: '拉取三键的记录，还原完删掉',
   dryRun: 'dry-run 不吊销；真跑时先提示你到网页删、再逐个核 401',
-  notRevoked: `写 PAT 仍有效或核不了：到 ${TOKENS_PAGE} 删掉名为 gitgator 的 PAT 后重跑 gitgator uninstall`,
+  notRevoked: `写 PAT 仍有效或核不了，什么都没删：到 ${TOKENS_PAGE} 删掉名为 gitgator 的 PAT 后重跑 gitgator uninstall`,
   none: '本机没有它的认证头，无从核对：到网页确认名为 gitgator 的 PAT 已删',
   revoked: 'GitHub 上已吊销（401）',
   createdByInstall: '安装前没有这个文件，去掉 gitGator 的键后已空',
@@ -279,7 +280,7 @@ const UNINSTALL_REASONS: Readonly<Record<string, string>> = {
   gitconfigAbsent: 'gitconfig 已不在，标记删掉',
   matchesGitconfig: '与恢复后的 gitconfig 一致',
   gitconfigChanged: '与恢复后的 gitconfig 不同（安装后你另有改动），留着自己对照',
-  writeTokenNotRevoked: '写 PAT 吊销没核到 401，留着供重跑再核',
+  neededForRerun: '有项没删成，留着供重跑 gitgator uninstall',
   legacyLayout: '旧版安装目录',
   legacySnapshots: '还有旧版 add 的仓快照，整个状态目录留给旧版卸载处理',
   remainOnGithub: 'GitHub 上的 canary 仓不自动删，要删自己去网页删',
@@ -873,6 +874,10 @@ export const ADMIN_ZH: AdminTexts = {
           '旧版 uninstall 恢复各仓 origin 后 gitgator install',
         );
       }
+      case 'installStep': {
+        const step = detail(finding, 'step');
+        return next(`安装第 ${step} 步还没做，装机没完成`, `gitgator install ${step}`);
+      }
       case 'pushRoute': {
         return next(
           '全局 pushInsteadOf 不全：推其他 host 不再经过 gitGator',
@@ -1297,9 +1302,6 @@ export const ADMIN_ZH: AdminTexts = {
       }
       case 'askWriteToken': {
         return '新的写 PAT（粘贴后回车，不回显）';
-      }
-      case 'askWriteTokenOrKeep': {
-        return '写 PAT（粘贴后回车，不回显；直接回车沿用已登记的）';
       }
       case 'askReadToken': {
         return `${message.owner} 的只读令牌（粘贴后回车，不回显）`;

@@ -48,7 +48,6 @@ export type CliMessage =
   | { readonly key: 'saved'; readonly file: string; readonly entry: string }
   | { readonly key: 'inactiveEntries' }
   | { readonly key: 'askWriteToken' }
-  | { readonly key: 'askWriteTokenOrKeep' }
   | { readonly key: 'askReadToken'; readonly owner: string }
   | { readonly key: 'revokeWriteTokenFirst' }
   | { readonly key: 'confirmUninstall' }

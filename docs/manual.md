@@ -243,6 +243,7 @@ helper 和网关只读固定入口下已激活的那份规则，改 `~/.config/g
 | 检查                                                                                                                                                                              | 失败时                                                        |
 | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
 | 网关自检（以 gitgator 身份 `sudo -n` 跑 `gitgator-serve check`）：执行链只有 root 可写、每个缓存仓 hooksPath 钉住、写令牌有效且 scope 恰为 `repo, workflow`、待吊销的旧令牌已失效 | 按输出处理；写令牌问题用 `gitgator rotate`                    |
+| 安装第 4–7 步都做完：只报第一个没做的步；第 6、7 步没做时跳过各自的检查                                                                                                           | 不自动修：`gitgator install <N>`                              |
 | 第 7 步之后：全局 `pushInsteadOf` 四条都在；`/usr/local/bin` 下的三个链接 `git-remote-gitgator`、`gitgator`、`gh-read`都指向固定入口                                              | `--fix` 会问是否跑第 7 步                                     |
 | 第 6 步之后：拉取配置在；每个 owner 的只读令牌过发放门；剩余不到 30 天提示续签；`probe deny` 通过                                                                                 | `--fix` 会问是否跑 `read-token`；canary 不在时问是否跑第 5 步 |
 | `scan_root` 下 5 层内的本地仓（含 worktree）：推送目的地没被改写到 `gitgator::` 的（显式 `pushurl`、`host:path`），本地路径与放行 host 除外                                       | 不自动修：删掉 `pushurl` 或改回 https / ssh 地址              |
@@ -251,7 +252,7 @@ helper 和网关只读固定入口下已激活的那份规则，改 `~/.config/g
 | 固定入口还是旧版（bash）的真目录：只报这一条「还是旧版（bash）安装，没迁移到当前版本」，不再报 PATH 链接缺失                                                                      | 按 §10 迁移（下一步 `gitgator update`）                       |
 | 状态目录里有旧版逐仓接入留下的快照                                                                                                                                                | 不自动修                                                      |
 
-`gitgator doctor --fix` 先做同样的检查，再按固定顺序（第 7 步 → 第 5 步 → `read-token`）逐项问 [y/N]，前两项经 sudo 跑 root 入口，修完重跑一遍 doctor。
+`gitgator doctor --fix` 先做同样的检查，再按固定顺序（第 7 步 → 第 5 步 → `read-token`）逐项问 [y/N]，前两项经 sudo 跑 root 入口，修完重跑一遍 doctor。第 5 步只在还没登记写令牌时才要你粘贴；换令牌用 `gitgator rotate`。
 
 ## 9. 卸载
 
@@ -260,7 +261,7 @@ gitgator uninstall --dry-run   # 先看会删什么：以你的账号跑同一�
 gitgator uninstall             # 列清单 → 打开令牌页提示撤写令牌 → 确认 → sudo 实跑；加 --purge 连 ~/.config/gitgator 一起删
 ```
 
-按顺序还原：网关写令牌（提示你到网页删掉，核到 401）→ 全局 gitconfig 里 gitGator 写的键 → Keychain 只读令牌 → 网关凭据与缓存 → sudoers → PATH 上的三个链接（只删指向固定入口同名启动器的）、固定入口与版本目录 → 状态目录与两份推送日志（含 `.1`，不管加不加 `--purge`）→ macOS 用户 gitgator 最后。每项先认是不是 gitGator 建的，不是就跳过并说明原因；某项失败接着做后面的，结尾逐项列出结果，有失败时退出 1，处理后重跑。
+按顺序还原：网关写令牌（提示你到网页删掉，核到 401；没核到就停在这里，什么都不删）→ 全局 gitconfig 里 gitGator 写的键 → Keychain 只读令牌 → 网关凭据与缓存 → sudoers → 状态目录与两份推送日志（含 `.1`，不管加不加 `--purge`）→ macOS 用户 gitgator → 最后是 PATH 上的三个链接（只删指向固定入口同名启动器的）、固定入口与版本目录。每项先认是不是 gitGator 建的，不是就跳过并说明原因；某项失败接着做后面的，但留下最后那组（重跑要用）；结尾逐项列出结果，有失败时退出 1，处理后重跑 `gitgator uninstall`。
 
 canary 仓 gitGator 不删（网关写令牌没有 `delete_repo` scope）：到 `https://github.com/<owner>/<repo>/settings` 页面底部 Danger Zone 手动删。安装时你撤掉的写授权无法自动恢复：卸载后要直推 GitHub，自己重新加。
 

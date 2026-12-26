@@ -1,5 +1,7 @@
-// uninstall（root；--dry-run 任何账号）：每一项先判归属，只删本工具的东西；某项失败记下来接着做，最后有失败就退出 1。
-// 顺序同旧版：写令牌撤销 → 全局 gitconfig → 凭据与缓存 → sudoers → 链接与版本目录 → 状态与日志 → 网关账号最后。
+// uninstall（root；--dry-run 任何账号）：每一项先判归属，只删本工具的东西。写令牌没核到已撤销就停在第一项，什么都不删；
+// 其余某项失败记下来接着做，最后有失败就退出 1。
+// 顺序：写令牌撤销 → 全局 gitconfig → 凭据与缓存 → sudoers → 状态与日志 → 网关账号 → 链接与版本目录最后：
+// 重跑卸载要经它们拉起 root 入口，前面有失败就留着。
 // dry-run 与真跑走同一批 decide；改 gitconfig 的几项在 dry-run 里真做在副本上，后面的备份比对因此与真跑一致。
 import path from 'node:path';
 
@@ -29,7 +31,7 @@ import {
   GATEWAY_HOME_ENTRIES,
   isReleaseDirectoryName,
   isOnlyLogFiles,
-  WRITE_TOKEN_ENTRIES,
+  hasFailure,
   type UninstallDecision,
   type UninstallItem,
   type UninstallReportRow,
@@ -115,8 +117,6 @@ function item(
 
 export class Uninstall {
   private readonly dependencies: UninstallDependencies;
-  /** 写令牌还能用：留下令牌文件、网关账号与家目录，好再去撤销 */
-  private isGatewayKept = false;
   /** 删账号失败：家目录跟着留下，不留一个没有家目录的账号 */
   private isAccountLeft = false;
 
@@ -155,11 +155,9 @@ export class Uninstall {
         return decision('skip', 'write token', 'dryRun');
       }
       const state = await this.dependencies.checkWriteTokens();
-      if (state === 'live') {
-        this.isGatewayKept = true;
-        return decision('fail', 'write token', 'notRevoked');
-      }
-      return decision('skip', 'write token', state);
+      return state === 'live'
+        ? decision('fail', 'write token', 'notRevoked')
+        : decision('skip', 'write token', state);
     });
   }
 
@@ -321,12 +319,9 @@ export class Uninstall {
           if (!(await this.exists(target))) {
             return decision('skip', target, 'absent');
           }
-          if (!(await this.isGatewayHomeOwn())) {
-            return decision('skip', target, 'foreignAccount');
-          }
-          return this.isGatewayKept && WRITE_TOKEN_ENTRIES.includes(name)
-            ? decision('keep', target, 'writeTokenNotRevoked')
-            : decision('delete', target, 'own');
+          return (await this.isGatewayHomeOwn())
+            ? decision('delete', target, 'own')
+            : decision('skip', target, 'foreignAccount');
         },
         () => store.removeTree(target),
       );
@@ -528,12 +523,9 @@ export class Uninstall {
         'gatewayAccount',
         async () => {
           const state = await this.accountState();
-          if (state.kind !== 'own') {
-            return decision('skip', name, state.kind);
-          }
-          return this.isGatewayKept
-            ? decision('keep', name, 'writeTokenNotRevoked')
-            : decision('delete', name, 'own');
+          return state.kind === 'own'
+            ? decision('delete', name, 'own')
+            : decision('skip', name, state.kind);
         },
         async () => {
           try {
@@ -557,11 +549,8 @@ export class Uninstall {
           if (!(await this.isGatewayHomeOwn())) {
             return decision('skip', paths.gatewayHome, 'foreignAccount');
           }
-          if (this.isAccountLeft) {
-            return decision('keep', paths.gatewayHome, 'accountNotDeleted');
-          }
-          return this.isGatewayKept
-            ? decision('keep', paths.gatewayHome, 'writeTokenNotRevoked')
+          return this.isAccountLeft
+            ? decision('keep', paths.gatewayHome, 'accountNotDeleted')
             : decision('delete', paths.gatewayHome, 'own');
         },
         () => store.removeTree(paths.gatewayHome),
@@ -581,6 +570,20 @@ export class Uninstall {
         return isPurge ? decision('delete', target, 'purge') : decision('keep', target, 'noPurge');
       },
       () => this.asUser('/bin/rm', ['-rf', '--', target]),
+    );
+  }
+
+  /** 前面有失败就不删：删了 PATH 链接、固定入口或版本目录，gitgator uninstall 便没法重跑 */
+  private keptForRerun(each: UninstallItem, rows: readonly UninstallReportRow[]): UninstallItem {
+    return item(
+      each.id,
+      async () => {
+        const decided = await each.decide();
+        return decided.action === 'delete' && hasFailure(rows)
+          ? decision('keep', decided.target, 'neededForRerun')
+          : decided;
+      },
+      () => each.apply(),
     );
   }
 
@@ -628,6 +631,9 @@ export class Uninstall {
     const { gitConfigFor, readRouteItems } = this.dependencies;
     const rows: UninstallReportRow[] = [];
     await this.process([this.writeTokenItem()], false, rows);
+    if (hasFailure(rows)) {
+      return rows;
+    }
     const working = await this.workingGitconfig();
     try {
       const gitConfig = gitConfigFor(working.file);
@@ -649,9 +655,6 @@ export class Uninstall {
         this.keychainItem(),
         ...this.gatewayHomeItems(),
         this.sudoersItem(),
-        ...this.linkItems(),
-        ...this.entryItems(),
-        ...(await this.releaseItems()),
         ...this.stateItems(),
         ...this.logItems(),
         ...this.accountItems(),
@@ -660,6 +663,12 @@ export class Uninstall {
       false,
       rows,
     );
+    const launchers = [
+      ...this.linkItems(),
+      ...this.entryItems(),
+      ...(await this.releaseItems()),
+    ].map((each) => this.keptForRerun(each, rows));
+    await this.process(launchers, false, rows);
     return rows;
   }
 }
