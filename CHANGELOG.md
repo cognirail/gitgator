@@ -1,6 +1,8 @@
 # Changelog
 
-## 未发布
+## 0.4.1
+
+从 0.4.0 升级：`npm update -g gitgator` 后跑 `gitgator update`（[手册 §6.4](https://github.com/cognirail/gitgator/blob/main/docs/manual.md#64-改规则)）。本版只修管理命令，推送的拦截与放行判据没变。
 
 ### 修复
 

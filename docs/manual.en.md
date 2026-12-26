@@ -1,4 +1,4 @@
-<!-- manual-en-version: 0.4.0 -->
+<!-- manual-en-version: 0.4.1 -->
 
 # gitGator manual
 
